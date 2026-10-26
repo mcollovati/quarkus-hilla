@@ -16,6 +16,7 @@
 package com.github.mcollovati.quarkus.hilla.deployment.security;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import java.util.Comparator;
 import java.util.List;
 
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
@@ -29,20 +30,25 @@ import io.quarkus.deployment.annotations.Consume;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
+import io.quarkus.undertow.deployment.ServletBuildItem;
+import io.quarkus.undertow.deployment.ServletContextPathBuildItem;
 import io.quarkus.vertx.http.deployment.FilterBuildItem;
 import io.quarkus.vertx.http.deployment.HttpRootPathBuildItem;
 import io.quarkus.vertx.http.deployment.PreRouterFinalizationBuildItem;
+import io.quarkus.vertx.http.deployment.SecurityInformationBuildItem;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
 import io.quarkus.vertx.http.runtime.security.SecurityHandlerPriorities;
 import org.eclipse.microprofile.config.ConfigProvider;
 
+import com.github.mcollovati.quarkus.hilla.deployment.security.HillaSecurityBuildItem.SecurityModel;
 import com.github.mcollovati.quarkus.hilla.security.EndpointUtil;
 import com.github.mcollovati.quarkus.hilla.security.HillaFormAuthenticationMechanism;
 import com.github.mcollovati.quarkus.hilla.security.HillaSecurityPolicy;
 import com.github.mcollovati.quarkus.hilla.security.HillaSecurityRecorder;
 import com.github.mcollovati.quarkus.hilla.security.NavigationAccessControlProducer;
+import com.github.mcollovati.quarkus.hilla.security.OidcLoginServlet;
 import com.github.mcollovati.quarkus.hilla.security.QuarkusNavigationAccessControl;
 import com.github.mcollovati.quarkus.hilla.security.VaadinSecurityConfig;
 
@@ -56,9 +62,39 @@ class QuarkusHillaSecurityProcessor {
         return new AuthFormBuildItem(authFormEnabled);
     }
 
+    /**
+     * Detects the authentication mechanism that activates the security
+     * integration. Form authentication takes precedence; otherwise OIDC, JWT
+     * and Basic are taken from the security information Quarkus extensions
+     * provide. Quarkus reports Basic only if {@code quarkus.http.auth.basic=true}
+     * is set explicitly.
+     */
     @BuildStep
-    void registerHillaSecurityPolicy(AuthFormBuildItem authFormEnabled, BuildProducer<AdditionalBeanBuildItem> beans) {
-        if (authFormEnabled.isEnabled()) {
+    HillaSecurityBuildItem hillaSecurity(
+            AuthFormBuildItem authForm, List<SecurityInformationBuildItem> securityInformation) {
+        if (authForm.isEnabled()) {
+            return new HillaSecurityBuildItem(SecurityModel.FORM);
+        }
+        return new HillaSecurityBuildItem(securityInformation.stream()
+                .map(QuarkusHillaSecurityProcessor::toSecurityModel)
+                .min(Comparator.naturalOrder())
+                .orElse(SecurityModel.NONE));
+    }
+
+    static SecurityModel toSecurityModel(SecurityInformationBuildItem securityInformation) {
+        return switch (securityInformation.getSecurityModel()) {
+            case basic -> SecurityModel.BASIC;
+            case oidc -> SecurityModel.OIDC;
+            case jwt -> SecurityModel.JWT;
+            // Not in scope: elytron OAuth2 opaque token validation.
+            case oauth2 -> SecurityModel.NONE;
+        };
+    }
+
+    @BuildStep
+    void registerHillaSecurityPolicy(
+            HillaSecurityBuildItem hillaSecurity, BuildProducer<AdditionalBeanBuildItem> beans) {
+        if (hillaSecurity.isEnabled()) {
             beans.produce(AdditionalBeanBuildItem.builder()
                     .addBeanClasses(HillaSecurityPolicy.class, EndpointUtil.class)
                     .setDefaultScope(DotNames.APPLICATION_SCOPED)
@@ -70,10 +106,10 @@ class QuarkusHillaSecurityProcessor {
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
     void registerHillaFormAuthenticationMechanism(
-            AuthFormBuildItem authFormBuildItem,
+            HillaSecurityBuildItem hillaSecurity,
             HillaSecurityRecorder recorder,
             BuildProducer<SyntheticBeanBuildItem> producer) {
-        if (authFormBuildItem.isEnabled()) {
+        if (hillaSecurity.isFormAuthentication()) {
             producer.produce(SyntheticBeanBuildItem.configure(HillaFormAuthenticationMechanism.class)
                     .types(HttpAuthenticationMechanism.class)
                     .setRuntimeInit()
@@ -88,8 +124,8 @@ class QuarkusHillaSecurityProcessor {
     // The pages and cookie settings of the form mechanism are read from fields, see FormLoginSettings.
     @BuildStep
     void registerFormMechanismForReflection(
-            AuthFormBuildItem authFormBuildItem, BuildProducer<ReflectiveClassBuildItem> reflectiveClasses) {
-        if (authFormBuildItem.isEnabled()) {
+            HillaSecurityBuildItem hillaSecurity, BuildProducer<ReflectiveClassBuildItem> reflectiveClasses) {
+        if (hillaSecurity.isFormAuthentication()) {
             reflectiveClasses.produce(
                     ReflectiveClassBuildItem.builder(FormAuthenticationMechanism.class, PersistentLoginManager.class)
                             .fields()
@@ -101,14 +137,54 @@ class QuarkusHillaSecurityProcessor {
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
     void registerFormLogoutHandler(
-            AuthFormBuildItem authFormBuildItem,
+            HillaSecurityBuildItem hillaSecurity,
             HillaSecurityRecorder recorder,
             HttpRootPathBuildItem rootPath,
             BuildProducer<FilterBuildItem> filters) {
-        if (authFormBuildItem.isEnabled()) {
+        if (hillaSecurity.isFormAuthentication()) {
             filters.produce(new FilterBuildItem(
                     recorder.formLogoutHandler(rootPath.getRootPath()), SecurityHandlerPriorities.AUTHENTICATION + 1));
         }
+    }
+
+    @BuildStep
+    void registerOidcLoginServlet(
+            HillaSecurityBuildItem hillaSecurity,
+            VaadinSecurityConfig securityConfig,
+            HttpRootPathBuildItem rootPath,
+            ServletContextPathBuildItem contextPath,
+            BuildProducer<ServletBuildItem> servlets) {
+        if (hillaSecurity.getSecurityModel() == SecurityModel.OIDC) {
+            servlets.produce(
+                    ServletBuildItem.builder(OidcLoginServlet.class.getName(), OidcLoginServlet.class.getName())
+                            .addMapping(oidcLoginPath(securityConfig))
+                            .addInitParam(OidcLoginServlet.APPLICATION_PATH, applicationPath(rootPath, contextPath))
+                            .build());
+        }
+    }
+
+    // The path as seen by the browser, or null if OIDC is not used.
+    private static String oidcLoginUrl(
+            HillaSecurityBuildItem hillaSecurity,
+            VaadinSecurityConfig securityConfig,
+            HttpRootPathBuildItem rootPath,
+            ServletContextPathBuildItem contextPath) {
+        return hillaSecurity.getSecurityModel() == SecurityModel.OIDC
+                ? applicationPath(rootPath, contextPath) + oidcLoginPath(securityConfig)
+                : null;
+    }
+
+    private static String applicationPath(HttpRootPathBuildItem rootPath, ServletContextPathBuildItem contextPath) {
+        return withoutTrailingSlash(rootPath.getRootPath()) + withoutTrailingSlash(contextPath.getServletContextPath());
+    }
+
+    private static String withoutTrailingSlash(String path) {
+        return path.replaceFirst("/+$", "");
+    }
+
+    private static String oidcLoginPath(VaadinSecurityConfig securityConfig) {
+        String path = securityConfig.oidcLoginPath();
+        return path.startsWith("/") ? path : "/" + path;
     }
 
     // The form mechanism bean is read after Quarkus has set up HTTP security, which fires the
@@ -118,9 +194,17 @@ class QuarkusHillaSecurityProcessor {
     @Consume(SyntheticBeansRuntimeInitBuildItem.class)
     @Consume(PreRouterFinalizationBuildItem.class)
     void configureHillaSecurityComponents(
-            AuthFormBuildItem authFormBuildItem, HillaSecurityRecorder recorder, BeanContainerBuildItem beanContainer) {
-        if (authFormBuildItem.isEnabled()) {
-            recorder.configureHttpSecurityPolicy(beanContainer.getValue());
+            HillaSecurityBuildItem hillaSecurity,
+            VaadinSecurityConfig securityConfig,
+            HttpRootPathBuildItem rootPath,
+            ServletContextPathBuildItem contextPath,
+            HillaSecurityRecorder recorder,
+            BeanContainerBuildItem beanContainer) {
+        if (hillaSecurity.isEnabled()) {
+            recorder.configureHttpSecurityPolicy(
+                    beanContainer.getValue(),
+                    hillaSecurity.isFormAuthentication(),
+                    oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath));
         }
     }
 
@@ -129,14 +213,18 @@ class QuarkusHillaSecurityProcessor {
     @Consume(SyntheticBeansRuntimeInitBuildItem.class)
     @Consume(PreRouterFinalizationBuildItem.class)
     void configureNavigationAccessControl(
-            AuthFormBuildItem authFormBuildItem,
+            HillaSecurityBuildItem hillaSecurity,
             VaadinSecurityConfig securityConfig,
+            HttpRootPathBuildItem rootPath,
+            ServletContextPathBuildItem contextPath,
             HillaSecurityRecorder recorder,
             BeanContainerBuildItem beanContainer) {
-        if (authFormBuildItem.isEnabled()) {
+        if (hillaSecurity.isEnabled()) {
             recorder.configureNavigationAccessControl(
                     beanContainer.getValue(),
-                    securityConfig.navigationAccessControl().enabled());
+                    securityConfig.navigationAccessControl().enabled(),
+                    hillaSecurity.isFormAuthentication(),
+                    oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath));
         }
     }
 
@@ -154,8 +242,8 @@ class QuarkusHillaSecurityProcessor {
 
     @BuildStep
     void registerNavigationAccessControl(
-            AuthFormBuildItem authFormBuildItem, BuildProducer<AdditionalBeanBuildItem> beans) {
-        if (authFormBuildItem.isEnabled()) {
+            HillaSecurityBuildItem hillaSecurity, BuildProducer<AdditionalBeanBuildItem> beans) {
+        if (hillaSecurity.isEnabled()) {
             beans.produce(AdditionalBeanBuildItem.builder()
                     .addBeanClasses(
                             NavigationAccessControlProducer.class, QuarkusNavigationAccessControl.Installer.class)

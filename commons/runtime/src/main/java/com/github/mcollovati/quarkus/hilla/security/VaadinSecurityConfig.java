@@ -57,6 +57,22 @@ public interface VaadinSecurityConfig {
     boolean logoutInvalidateSession();
 
     /**
+     * The path that starts the login of OpenID Connect applications.
+     * <p></p>
+     * Opening it as an anonymous user redirects to the OpenID Connect
+     * provider. After the login, the user returns to the Flow view that
+     * required it, or to the root of the application.
+     * <p></p>
+     * Only applies when the {@code quarkus-oidc} extension is used.
+     * <p></p>
+     * Defaults to {@literal /oidc/login}.
+     *
+     * @return the path that starts the OpenID Connect login.
+     */
+    @WithDefault("/oidc/login")
+    String oidcLoginPath();
+
+    /**
      * Settings for the access check on Flow views.
      *
      * @return the navigation access control settings.
@@ -82,7 +98,8 @@ public interface VaadinSecurityConfig {
          * annotations are not evaluated. Intended as a transitional measure
          * while annotations are added.
          * <p></p>
-         * Only applies when Quarkus form authentication is enabled.
+         * Only applies when Quarkus form, OpenID Connect, JWT or Basic
+         * authentication is used.
          * <p></p>
          * Defaults to {@literal true}.
          *

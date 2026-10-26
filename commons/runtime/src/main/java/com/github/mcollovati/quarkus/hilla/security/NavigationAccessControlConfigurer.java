@@ -199,7 +199,7 @@ public final class NavigationAccessControlConfigurer {
     }
 
     void configureLoginView(NavigationAccessControl accessControl, FormLoginSettings formLogin) {
-        String formLoginPage = formLogin.loginPage();
+        String formLoginPage = formLogin != null ? formLogin.loginPage() : null;
         if (loginUrl != null && formLoginPage != null && !loginUrl.equals(formLoginPage)) {
             throw new IllegalStateException("NavigationAccessControlConfigurer sets the login view " + loginUrl
                     + ", which conflicts with " + formLogin.describeLoginPage()

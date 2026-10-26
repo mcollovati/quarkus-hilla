@@ -64,9 +64,22 @@ public class HillaSecurityRecorder {
         });
     }
 
-    public void configureHttpSecurityPolicy(BeanContainer container) {
+    /**
+     * Configures the HTTP security policy.
+     *
+     * @param container the CDI bean container
+     * @param formAuthentication whether form authentication is used, which permits the form login paths
+     * @param oidcLoginUrl the path that starts the OIDC login, or {@code null} if OIDC is not used
+     */
+    public void configureHttpSecurityPolicy(BeanContainer container, boolean formAuthentication, String oidcLoginUrl) {
         HillaSecurityPolicy policy = container.beanInstance(HillaSecurityPolicy.class);
-        policy.withFormLogin(formLoginSettings(formAuthenticationMechanism()).publicPaths());
+        if (formAuthentication) {
+            policy.withFormLogin(
+                    formLoginSettings(formAuthenticationMechanism()).publicPaths());
+        }
+        if (oidcLoginUrl != null) {
+            policy.withOidcLogin(oidcLoginUrl);
+        }
         markSecurityPolicyUsed();
     }
 
@@ -110,8 +123,12 @@ public class HillaSecurityRecorder {
      *
      * @param container the CDI bean container
      * @param enabled whether navigation access control is permitted by the build-time configuration
+     * @param formAuthentication whether form authentication is used; only then the form login page is
+     *     applied as login view
+     * @param oidcLoginUrl the path that starts the OIDC login, or {@code null} if OIDC is not used
      */
-    public void configureNavigationAccessControl(BeanContainer container, boolean enabled) {
+    public void configureNavigationAccessControl(
+            BeanContainer container, boolean enabled, boolean formAuthentication, String oidcLoginUrl) {
         boolean extensionAccessControl = isExtensionBean(NavigationAccessControl.class);
         if (extensionAccessControl) {
             InjectableBean<NavigationAccessControlConfigurer> configurerBean =
@@ -144,8 +161,10 @@ public class HillaSecurityRecorder {
                     throw new IllegalStateException(message + " Otherwise vaadin.security.navigation-access-control"
                             + ".enabled=false has no effect.");
                 }
-                LoggerFactory.getLogger(HillaSecurityRecorder.class)
-                        .warn("{} Otherwise the form login page is not applied as its login view.", message);
+                if (formAuthentication || oidcLoginUrl != null) {
+                    LoggerFactory.getLogger(HillaSecurityRecorder.class)
+                            .warn("{} Otherwise the login page is not applied as its login view.", message);
+                }
                 return;
             }
         }
@@ -154,7 +173,8 @@ public class HillaSecurityRecorder {
         NavigationAccessControl accessControl =
                 ClientProxy.unwrap(container.beanInstance(NavigationAccessControl.class));
         // The login page Quarkus redirects to, set up with properties or HttpSecurity.
-        FormLoginSettings settings = formLoginSettings(formAuthenticationMechanism());
+        // Other mechanisms have no login page.
+        FormLoginSettings settings = formAuthentication ? formLoginSettings(formAuthenticationMechanism()) : null;
         if (extensionAccessControl) {
             container.beanInstance(NavigationAccessControlConfigurer.class).configureLoginView(accessControl, settings);
         }
@@ -162,8 +182,10 @@ public class HillaSecurityRecorder {
         String owner = extensionAccessControl
                 ? NavigationAccessControlConfigurer.class.getSimpleName()
                 : accessControl.getClass().getName();
-        if (settings.loginPage() != null) {
+        if (settings != null && settings.loginPage() != null) {
             applyLoginView(accessControl, owner, settings);
+        } else if (oidcLoginUrl != null && OidcLoginServlet.isCodeFlow(ConfigProvider.getConfig())) {
+            applyOidcLoginView(accessControl, oidcLoginUrl);
         }
         if (!enabled) {
             // Never turns the access control on, an application disabling its
@@ -210,6 +232,23 @@ public class HillaSecurityRecorder {
             // A bean not extending QuarkusNavigationAccessControl cannot be
             // inspected, so its own login view is kept.
             logKeptLoginView(owner, alreadySet.getMessage(), settings);
+        }
+    }
+
+    // A default only: unlike the form login page, a login view set by the application does not conflict.
+    private static void applyOidcLoginView(NavigationAccessControl accessControl, String oidcLoginUrl) {
+        if (accessControl instanceof QuarkusNavigationAccessControl ours
+                && (ours.currentLoginViewClass() != null || ours.currentLoginUrl() != null)) {
+            return;
+        }
+        try {
+            accessControl.setLoginView(oidcLoginUrl);
+        } catch (IllegalStateException alreadySet) {
+            LoggerFactory.getLogger(HillaSecurityRecorder.class)
+                    .debug(
+                            "Keeping the login view of {}",
+                            accessControl.getClass().getName(),
+                            alreadySet);
         }
     }
 
