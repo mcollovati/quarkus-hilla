@@ -106,6 +106,8 @@ quarkus.oidc.logout.clear-site-data=cookies
 - The application type is read from the default tenant. Applications that configure OIDC in code or only
   use other tenants set the login view themselves with `withLoginView("/oidc/login")`.
 - A login view set by the application takes precedence.
+- If an HTTP permission of the application covers the path, for example a `deny` policy for `/*`, permit
+  the path explicitly. The extension still requires the login for it.
 - The path is reserved in every application with the `quarkus-oidc` extension. If a view of the
   application uses `/oidc/login`, set `vaadin.security.oidc-login-path` to another path.
 - `quarkus.oidc.logout.path` does not end the HTTP session, which holds the state of the Flow UI.

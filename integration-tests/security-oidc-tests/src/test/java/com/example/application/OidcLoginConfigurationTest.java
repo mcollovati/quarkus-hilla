@@ -42,7 +42,11 @@ class OidcLoginConfigurationTest {
             config.put("quarkus.http.auth.basic", "true");
             config.put("quarkus.http.root-path", "/root");
             config.put("quarkus.servlet.context-path", "/app");
-            config.put("vaadin.security.oidc-login-path", "/sign-in");
+            config.put("vaadin.security.oidc-login-path", "/sign,in");
+            // A permission of the application for the same path must not open it.
+            config.put("quarkus.http.auth.permission.app.paths", "/root/app/sign\\,in");
+            config.put("quarkus.http.auth.permission.app.methods", "GET");
+            config.put("quarkus.http.auth.permission.app.policy", "permit");
             return config;
         }
     }
@@ -52,7 +56,7 @@ class OidcLoginConfigurationTest {
 
     @Test
     void loginPath_anonymous_redirectsToProviderInsteadOfBasicChallenge() throws Exception {
-        HttpResponse<Void> response = get("/root/app/sign-in");
+        HttpResponse<Void> response = get("/root/app/sign,in");
 
         assertThat(response.statusCode()).isEqualTo(302);
         assertThat(response.headers().firstValue("Location").map(URI::create))

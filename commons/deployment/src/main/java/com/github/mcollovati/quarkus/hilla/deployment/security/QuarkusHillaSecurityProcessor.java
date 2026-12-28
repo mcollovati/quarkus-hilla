@@ -18,6 +18,7 @@ package com.github.mcollovati.quarkus.hilla.deployment.security;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.BeanContainerBuildItem;
@@ -179,12 +180,17 @@ class QuarkusHillaSecurityProcessor {
                             .addInitParam(OidcLoginServlet.APPLICATION_PATH, applicationPath(rootPath, contextPath))
                             .build());
             // Requiring authentication makes Quarkus redirect to the provider. The mechanism is selected,
-            // since Basic authentication would otherwise answer first if it is enabled as well.
+            // since Basic authentication would otherwise answer first if it is enabled as well. The permission
+            // is shared, so it applies in addition to the permissions of the application for this path.
             String permission = "quarkus.http.auth.permission.\"vaadin-oidc-login\".";
-            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(
-                    permission + "paths", oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath)));
-            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(permission + "policy", "authenticated"));
-            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(permission + "auth-mechanism", "code"));
+            String loginUrl = oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath);
+            Map.of(
+                            "paths", loginUrl.replace(",", "\\,"),
+                            "policy", "authenticated",
+                            "auth-mechanism", "code",
+                            "shared", "true")
+                    .forEach((name, value) ->
+                            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(permission + name, value)));
         }
     }
 
