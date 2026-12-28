@@ -94,6 +94,7 @@ quarkus.oidc.client-id=my-app
 quarkus.oidc.credentials.secret=${OIDC_SECRET}
 quarkus.oidc.application-type=web-app
 quarkus.oidc.logout.path=/logout
+quarkus.oidc.logout.clear-site-data=cookies
 ```
 
 - To offer a login button, link to the path with a full page load, for example an `Anchor` with
@@ -105,6 +106,18 @@ quarkus.oidc.logout.path=/logout
 - The application type is read from the default tenant. Applications that configure OIDC in code or only
   use other tenants set the login view themselves with `withLoginView("/oidc/login")`.
 - A login view set by the application takes precedence.
+- The path is reserved in every application with the `quarkus-oidc` extension. If a view of the
+  application uses `/oidc/login`, set `vaadin.security.oidc-login-path` to another path.
+- `quarkus.oidc.logout.path` does not end the HTTP session, which holds the state of the Flow UI.
+  `quarkus.oidc.logout.clear-site-data=cookies` makes the browser drop the session cookie on logout, so the
+  next user starts with a new session. Browsers follow it only over HTTPS and on `localhost`.
+- With `quarkus.http.auth.proactive=false`, Quarkus handles the redirect path and the logout path only if
+  they require authentication:
+
+  ```properties
+  quarkus.http.auth.permission.oidc.paths=/callback,/logout
+  quarkus.http.auth.permission.oidc.policy=authenticated
+  ```
 
 <a id="route-security"></a>
 

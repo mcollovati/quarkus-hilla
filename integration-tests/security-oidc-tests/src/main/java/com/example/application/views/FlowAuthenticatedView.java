@@ -19,6 +19,7 @@ import jakarta.annotation.security.PermitAll;
 
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.router.RouterLink;
 
 @Route("flow-authenticated")
 @PermitAll
@@ -27,5 +28,8 @@ public class FlowAuthenticatedView extends Div {
     public FlowAuthenticatedView() {
         setText("Authenticated");
         setId("authenticated-view");
+        RouterLink link = new RouterLink("Login path", LoginPathView.class);
+        link.setId("login-path-link");
+        add(link);
     }
 }

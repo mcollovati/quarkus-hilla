@@ -55,7 +55,6 @@ import com.github.mcollovati.quarkus.hilla.QuarkusEndpointConfiguration;
 public class HillaSecurityPolicy implements HttpSecurityPolicy {
 
     private ImmutablePathMatcher<Boolean> permitAllMatcher;
-    private String oidcLoginUrl;
     private final AuthenticatedHttpSecurityPolicy authenticatedHttpSecurityPolicy;
 
     private final NavigationAccessControl accessControl;
@@ -98,10 +97,6 @@ public class HillaSecurityPolicy implements HttpSecurityPolicy {
     @Override
     public Uni<CheckResult> checkPermission(
             RoutingContext request, Uni<SecurityIdentity> identity, AuthorizationRequestContext requestContext) {
-        if (request.normalizedPath().equals(oidcLoginUrl)) {
-            // Requiring authentication makes Quarkus redirect to the OpenID Connect provider.
-            return authenticatedHttpSecurityPolicy.checkPermission(request, identity, requestContext);
-        }
         Boolean permittedPath = permitAllMatcher.match(request.request().path()).getValue();
         if ((permittedPath != null && permittedPath)
                 || isFrameworkInternalRequest(request)
@@ -154,10 +149,6 @@ public class HillaSecurityPolicy implements HttpSecurityPolicy {
      *
      * @param paths the login page, error page and post location
      */
-    void withOidcLogin(String loginUrl) {
-        oidcLoginUrl = loginUrl;
-    }
-
     void withFormLogin(Set<String> paths) {
         buildPathMatcher(builder -> paths.forEach(p -> builder.addPath(PathUtil.normalizeWildcard(p), true)));
     }

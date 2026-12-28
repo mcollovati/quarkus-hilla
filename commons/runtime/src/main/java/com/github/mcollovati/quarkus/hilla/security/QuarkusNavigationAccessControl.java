@@ -30,6 +30,7 @@ import com.vaadin.flow.server.auth.NavigationAccessControl;
 import io.quarkus.arc.All;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ManagedContext;
+import io.quarkus.security.AuthenticationFailedException;
 import io.quarkus.security.identity.SecurityIdentity;
 
 /**
@@ -95,10 +96,16 @@ public class QuarkusNavigationAccessControl extends NavigationAccessControl {
     // example in some push connections, there is no identity to fall back to.
     private SecurityIdentity currentIdentity() {
         ManagedContext requestContext = Arc.container().requestContext();
-        if (!requestContext.isActive() || securityIdentity.isAnonymous()) {
+        if (!requestContext.isActive()) {
             return null;
         }
-        return securityIdentity;
+        try {
+            return securityIdentity.isAnonymous() ? null : securityIdentity;
+        } catch (AuthenticationFailedException expired) {
+            // Without proactive authentication the identity is resolved here, and an
+            // expired session fails. The user has to log in again.
+            return null;
+        }
     }
 
     /**

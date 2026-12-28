@@ -27,9 +27,11 @@ import io.quarkus.arc.ClientProxy;
 import io.quarkus.arc.InjectableBean;
 import io.quarkus.arc.runtime.BeanContainer;
 import io.quarkus.runtime.annotations.Recorder;
+import io.quarkus.security.AuthenticationException;
 import io.quarkus.vertx.http.runtime.FormAuthConfig;
 import io.quarkus.vertx.http.runtime.VertxHttpConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpSecurityRecorder;
 import io.smallrye.config.SmallRyeConfig;
 import io.vertx.core.Handler;
 import io.vertx.core.http.CookieSameSite;
@@ -69,18 +71,40 @@ public class HillaSecurityRecorder {
      *
      * @param container the CDI bean container
      * @param formAuthentication whether form authentication is used, which permits the form login paths
-     * @param oidcLoginUrl the path that starts the OIDC login, or {@code null} if OIDC is not used
      */
-    public void configureHttpSecurityPolicy(BeanContainer container, boolean formAuthentication, String oidcLoginUrl) {
+    public void configureHttpSecurityPolicy(BeanContainer container, boolean formAuthentication) {
         HillaSecurityPolicy policy = container.beanInstance(HillaSecurityPolicy.class);
         if (formAuthentication) {
             policy.withFormLogin(
                     formLoginSettings(formAuthenticationMechanism()).publicPaths());
         }
-        if (oidcLoginUrl != null) {
-            policy.withOidcLogin(oidcLoginUrl);
-        }
         markSecurityPolicyUsed();
+    }
+
+    /**
+     * Creates the handler that answers failed authentication when the identity is resolved on demand
+     * ({@code quarkus.http.auth.proactive=false}).
+     * <p>
+     * Quarkus REST then replaces the handler of Quarkus HTTP and leaves the response to its exception mappers.
+     * On top of a servlet container, which Vaadin needs, it does not register them for these failures, and a
+     * redirect of the OIDC login ends as {@code 401 Unauthorized}.
+     *
+     * @return the failure handler
+     */
+    public Handler<RoutingContext> lazyAuthenticationFailureHandler() {
+        return ctx -> {
+            if (!(ctx.failure() instanceof AuthenticationException)
+                    || ctx.response().ended()) {
+                ctx.next();
+                return;
+            }
+            new HttpSecurityRecorder.DefaultAuthFailureHandler() {
+                @Override
+                protected void proceed(Throwable failure) {
+                    ctx.end();
+                }
+            }.accept(ctx, ctx.failure());
+        };
     }
 
     // The CDI bean is the mechanism Quarkus uses, also when it is set up with HttpSecurity.
@@ -242,7 +266,9 @@ public class HillaSecurityRecorder {
             return;
         }
         try {
-            accessControl.setLoginView(oidcLoginUrl);
+            // Flow does not check access to a view at the path of the login view. The path belongs to a servlet,
+            // but an application may have a view there as well. With a query the URL never equals a view path.
+            accessControl.setLoginView(oidcLoginUrl + "?navigation");
         } catch (IllegalStateException alreadySet) {
             LoggerFactory.getLogger(HillaSecurityRecorder.class)
                     .debug(

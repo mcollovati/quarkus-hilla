@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 
 import com.github.mcollovati.quarkus.testing.AbstractTest;
 
+import static com.codeborne.selenide.Condition.exist;
 import static com.codeborne.selenide.Condition.visible;
 import static com.codeborne.selenide.Selenide.$;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,6 +81,18 @@ class OidcLoginTest extends AbstractTest {
     }
 
     @Test
+    void navigationToViewAtLoginPath_missingRole_isDenied() {
+        openAndWait(getTestUrl() + "flow-authenticated", () -> $("#login"));
+        login();
+        $("#authenticated-view").shouldBe(visible);
+
+        $("#login-path-link").click();
+
+        $("#login-path-view").shouldNot(exist);
+        $("#authenticated-view").shouldNot(exist);
+    }
+
+    @Test
     void loginPath_anonymous_redirectsToProvider() throws Exception {
         HttpResponse<String> response = get(newClient(), baseUri.resolve("/oidc/login"));
 
@@ -102,8 +115,8 @@ class OidcLoginTest extends AbstractTest {
 
         URI callback = location(get(client, form.uri().resolve(query.toString())));
         URI login = location(get(client, callback));
-        assertThat(login).isEqualTo(baseUri.resolve("/oidc/login"));
-        assertThat(location(get(client, login))).isEqualTo(baseUri.resolve("/"));
+        assertThat(login).hasPath("/oidc/login").hasNoQuery();
+        assertThat(location(get(client, login))).hasPath("/");
     }
 
     @Test

@@ -24,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 import com.vaadin.flow.server.auth.NavigationAccessControl;
+import io.quarkus.arc.Arc;
+import io.quarkus.security.identity.SecurityIdentity;
 import org.eclipse.microprofile.config.Config;
 
 /**
@@ -31,7 +33,7 @@ import org.eclipse.microprofile.config.Config;
  * <p>
  * Flow navigation is not an HTTP request for the target view, so Quarkus cannot answer it with a
  * redirect to the provider. {@link NavigationAccessControl} opens the path of this servlet instead,
- * where {@link HillaSecurityPolicy} requires authentication. Once the user is logged in, the servlet
+ * which requires authentication through a Quarkus HTTP permission of the extension. Once the user is logged in, the servlet
  * returns to the view the access control stored in the session.
  */
 public class OidcLoginServlet extends HttpServlet {
@@ -43,7 +45,8 @@ public class OidcLoginServlet extends HttpServlet {
 
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        if (request.getUserPrincipal() == null) {
+        // Not the principal of the request, which is missing without proactive authentication.
+        if (Arc.container().instance(SecurityIdentity.class).get().isAnonymous()) {
             response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
             return;
         }
@@ -55,7 +58,9 @@ public class OidcLoginServlet extends HttpServlet {
             session.removeAttribute(NavigationAccessControl.SESSION_STORED_REDIRECT_ABSOLUTE);
         }
         response.setHeader("Cache-Control", "no-store");
-        response.sendRedirect(getInitParameter(APPLICATION_PATH) + toPath(view));
+        // Not sendRedirect, which adds the scheme and host of the request. They may be wrong behind a proxy.
+        response.setStatus(HttpServletResponse.SC_FOUND);
+        response.setHeader("Location", getInitParameter(APPLICATION_PATH) + toPath(view));
     }
 
     /**

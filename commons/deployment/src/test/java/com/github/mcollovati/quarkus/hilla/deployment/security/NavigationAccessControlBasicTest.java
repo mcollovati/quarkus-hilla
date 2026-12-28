@@ -17,6 +17,7 @@ package com.github.mcollovati.quarkus.hilla.deployment.security;
 
 import jakarta.enterprise.event.Observes;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.security.Principal;
 import java.util.List;
 import java.util.function.Predicate;
@@ -24,9 +25,12 @@ import java.util.function.Predicate;
 import com.vaadin.flow.server.VaadinRequest;
 import com.vaadin.flow.server.auth.AccessCheckDecision;
 import com.vaadin.flow.server.auth.AnnotatedViewAccessChecker;
+import com.vaadin.flow.server.auth.DefaultAccessCheckDecisionResolver;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ManagedContext;
+import io.quarkus.security.AuthenticationFailedException;
+import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.test.utils.TestIdentityController;
 import io.quarkus.security.test.utils.TestIdentityProvider;
 import io.quarkus.test.QuarkusExtensionTest;
@@ -39,6 +43,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import com.github.mcollovati.quarkus.hilla.deployment.TestUtils;
 import com.github.mcollovati.quarkus.hilla.security.HillaFormAuthenticationMechanism;
 import com.github.mcollovati.quarkus.hilla.security.HillaSecurityPolicy;
+import com.github.mcollovati.quarkus.hilla.security.QuarkusNavigationAccessControl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -112,6 +117,31 @@ class NavigationAccessControlBasicTest {
     }
 
     @Test
+    void identityCannotBeRestored_hasNoPrincipalAndNoRoles() throws ReflectiveOperationException {
+        SecurityIdentity expired = (SecurityIdentity) Proxy.newProxyInstance(
+                SecurityIdentity.class.getClassLoader(),
+                new Class<?>[] {SecurityIdentity.class},
+                (proxy, method, args) -> {
+                    throw new AuthenticationFailedException();
+                });
+        NavigationAccessControl accessControl = new QuarkusNavigationAccessControl(
+                List.of(new AnnotatedViewAccessChecker()), new DefaultAccessCheckDecisionResolver(), expired);
+        ManagedContext requestContext = Arc.container().requestContext();
+        boolean activated = !requestContext.isActive();
+        if (activated) {
+            requestContext.activate();
+        }
+        try {
+            assertThat(principal(accessControl)).isNull();
+            assertThat(rolesChecker(accessControl).test("ADMIN")).isFalse();
+        } finally {
+            if (activated) {
+                requestContext.terminate();
+            }
+        }
+    }
+
+    @Test
     void anonymousRequest_pathOutsideVaadinRoutes_isNotChallenged() {
         for (String accept : List.of("application/json", "text/html")) {
             RestAssured.given()
@@ -137,12 +167,21 @@ class NavigationAccessControlBasicTest {
     }
 
     private static Principal principal() throws ReflectiveOperationException {
-        return (Principal) accessControlMethod("getPrincipal").invoke(accessControl(), (Object) null);
+        return principal(accessControl());
+    }
+
+    private static Principal principal(NavigationAccessControl accessControl) throws ReflectiveOperationException {
+        return (Principal) accessControlMethod("getPrincipal").invoke(accessControl, (Object) null);
+    }
+
+    private static Predicate<String> rolesChecker() throws ReflectiveOperationException {
+        return rolesChecker(accessControl());
     }
 
     @SuppressWarnings("unchecked")
-    private static Predicate<String> rolesChecker() throws ReflectiveOperationException {
-        return (Predicate<String>) accessControlMethod("getRolesChecker").invoke(accessControl(), (Object) null);
+    private static Predicate<String> rolesChecker(NavigationAccessControl accessControl)
+            throws ReflectiveOperationException {
+        return (Predicate<String>) accessControlMethod("getRolesChecker").invoke(accessControl, (Object) null);
     }
 
     private static NavigationAccessControl accessControl() {

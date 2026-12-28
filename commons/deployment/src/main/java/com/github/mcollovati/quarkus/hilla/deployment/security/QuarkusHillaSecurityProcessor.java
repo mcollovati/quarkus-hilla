@@ -29,6 +29,7 @@ import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.Consume;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
+import io.quarkus.deployment.builditem.RunTimeConfigurationDefaultBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.undertow.deployment.ServletBuildItem;
 import io.quarkus.undertow.deployment.ServletContextPathBuildItem;
@@ -36,6 +37,7 @@ import io.quarkus.vertx.http.deployment.FilterBuildItem;
 import io.quarkus.vertx.http.deployment.HttpRootPathBuildItem;
 import io.quarkus.vertx.http.deployment.PreRouterFinalizationBuildItem;
 import io.quarkus.vertx.http.deployment.SecurityInformationBuildItem;
+import io.quarkus.vertx.http.runtime.VertxHttpBuildTimeConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
@@ -148,18 +150,41 @@ class QuarkusHillaSecurityProcessor {
     }
 
     @BuildStep
+    @Record(ExecutionTime.STATIC_INIT)
+    void registerLazyAuthenticationFailureHandler(
+            HillaSecurityBuildItem hillaSecurity,
+            VertxHttpBuildTimeConfig httpConfig,
+            HillaSecurityRecorder recorder,
+            BuildProducer<FilterBuildItem> filters) {
+        if (hillaSecurity.isEnabled()
+                && !hillaSecurity.isFormAuthentication()
+                && !httpConfig.auth().proactive()) {
+            filters.produce(
+                    FilterBuildItem.ofAuthenticationFailureHandler(recorder.lazyAuthenticationFailureHandler()));
+        }
+    }
+
+    @BuildStep
     void registerOidcLoginServlet(
             HillaSecurityBuildItem hillaSecurity,
             VaadinSecurityConfig securityConfig,
             HttpRootPathBuildItem rootPath,
             ServletContextPathBuildItem contextPath,
-            BuildProducer<ServletBuildItem> servlets) {
+            BuildProducer<ServletBuildItem> servlets,
+            BuildProducer<RunTimeConfigurationDefaultBuildItem> configDefaults) {
         if (hillaSecurity.getSecurityModel() == SecurityModel.OIDC) {
             servlets.produce(
                     ServletBuildItem.builder(OidcLoginServlet.class.getName(), OidcLoginServlet.class.getName())
                             .addMapping(oidcLoginPath(securityConfig))
                             .addInitParam(OidcLoginServlet.APPLICATION_PATH, applicationPath(rootPath, contextPath))
                             .build());
+            // Requiring authentication makes Quarkus redirect to the provider. The mechanism is selected,
+            // since Basic authentication would otherwise answer first if it is enabled as well.
+            String permission = "quarkus.http.auth.permission.\"vaadin-oidc-login\".";
+            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(
+                    permission + "paths", oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath)));
+            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(permission + "policy", "authenticated"));
+            configDefaults.produce(new RunTimeConfigurationDefaultBuildItem(permission + "auth-mechanism", "code"));
         }
     }
 
@@ -195,16 +220,10 @@ class QuarkusHillaSecurityProcessor {
     @Consume(PreRouterFinalizationBuildItem.class)
     void configureHillaSecurityComponents(
             HillaSecurityBuildItem hillaSecurity,
-            VaadinSecurityConfig securityConfig,
-            HttpRootPathBuildItem rootPath,
-            ServletContextPathBuildItem contextPath,
             HillaSecurityRecorder recorder,
             BeanContainerBuildItem beanContainer) {
         if (hillaSecurity.isEnabled()) {
-            recorder.configureHttpSecurityPolicy(
-                    beanContainer.getValue(),
-                    hillaSecurity.isFormAuthentication(),
-                    oidcLoginUrl(hillaSecurity, securityConfig, rootPath, contextPath));
+            recorder.configureHttpSecurityPolicy(beanContainer.getValue(), hillaSecurity.isFormAuthentication());
         }
     }
 
