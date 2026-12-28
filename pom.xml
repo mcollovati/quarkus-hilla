@@ -50,6 +50,7 @@
         <hilla.version>25.3.10</hilla.version>
         <flow.version>25.3.12</flow.version>
         <vaadin.version>25.3.11</vaadin.version>
+        <copilot.version>25.3.10</copilot.version>
 
         <!--
         <jackson.version>2.18.1</jackson.version>
