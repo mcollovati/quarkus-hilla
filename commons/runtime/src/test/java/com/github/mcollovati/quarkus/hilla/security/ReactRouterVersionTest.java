@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class ReactRouterVersionTest {
 
     // The React Router version whose matching ClientRouteMatcher ports.
-    private static final String PORTED_VERSION = "8.4.0";
+    private static final String PORTED_VERSION = "8.5.5";
 
     private static final String FLOW_REACT_ROUTER_PACKAGE =
             "com/vaadin/flow/server/frontend/dependencies/react-router/package.json";

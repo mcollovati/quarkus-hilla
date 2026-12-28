@@ -325,6 +325,18 @@ class ClientRouteMatcherTest {
     }
 
     @Test
+    void match_absoluteChildPathNeedsSegmentBoundary() {
+        ClientRouteMatcher matcher = matcher(
+                route("user?", "user", route("/users", "users"), route("/user/:id", "details")),
+                route("files", "files", route("/files*", "legacySplat")));
+
+        assertMatch(matcher, "/users", "users");
+        assertMatch(matcher, "/user/42", "details");
+        assertNoMatch(matcher, "/user/s/s");
+        assertMatch(matcher, "/files/a/b", "legacySplat");
+    }
+
+    @Test
     void match_stripsBasenameCaseInsensitively() {
         ClientRouteMatcher matcher = ClientRouteMatcher.forFileRoutes(List.of(route("orders/:id", "order")), "/app/");
 

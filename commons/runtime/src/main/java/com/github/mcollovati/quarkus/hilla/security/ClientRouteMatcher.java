@@ -187,7 +187,7 @@ final class ClientRouteMatcher {
         String relative = relativePath;
         if (relative.startsWith("/")) {
             // An absolute child path is used as is and must start with the path of its parents.
-            if (!relative.startsWith(parent.path())) {
+            if (!isAbsoluteChildPath(relative, parent.path())) {
                 if (!parent.hasOptionalSegments()) {
                     // React Router fails to create the router, the client renders no route at all.
                     LOGGER.warn(
@@ -221,6 +221,16 @@ final class ClientRouteMatcher {
             // React Router fails to create the router as well.
             LOGGER.warn("Route path \"{}\" is not a valid pattern; it is ignored", path, exception);
         }
+    }
+
+    // Ports React Router's isAbsoluteChildPath: the parent path must end at a segment boundary, so "/users" is not a
+    // child of "/user". "/files*" is the legacy form of "/files/*".
+    private static boolean isAbsoluteChildPath(String path, String parentPath) {
+        if (!path.startsWith(parentPath)) {
+            return false;
+        }
+        String rest = path.substring(parentPath.length());
+        return parentPath.endsWith("/") || rest.isEmpty() || rest.equals("*") || rest.startsWith("/");
     }
 
     /**
