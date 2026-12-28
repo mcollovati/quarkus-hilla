@@ -15,6 +15,7 @@
  */
 package com.github.mcollovati.quarkus.hilla.security;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -22,7 +23,9 @@ import java.util.stream.Collectors;
 
 import io.quarkus.vertx.http.runtime.FormAuthConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpCredentialTransport;
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
+import io.smallrye.mutiny.Uni;
 import io.vertx.core.http.CookieSameSite;
 import org.junit.jupiter.api.Test;
 
@@ -98,22 +101,21 @@ class FormLoginSettingsTest {
         return scopes.stream().map(FormLogoutHandler.CookieScope::path).collect(Collectors.toSet());
     }
 
-    @SuppressWarnings("removal")
+    // The constructor available in both Quarkus 3 and 4 needs a CDI container.
     private static FormAuthenticationMechanism mechanism(String path, String postLocation) {
         var manager = new PersistentLoginManager(
                 "default-path-test-encryption-key", "auth", 60_000, 30_000, false, "LAX", path, -1L, "example.com");
-        return new FormAuthenticationMechanism(
-                "/login",
-                postLocation,
-                "j_username",
-                "j_password",
-                "/error",
-                "/",
-                true,
-                "redirect",
-                "LAX",
-                path,
-                "example.com",
-                manager);
+        FormAuthenticationMechanism mechanism = mock(FormAuthenticationMechanism.class);
+        when(mechanism.getCredentialTransport(null))
+                .thenReturn(Uni.createFrom()
+                        .item(new HttpCredentialTransport(HttpCredentialTransport.Type.POST, postLocation, "form")));
+        try {
+            Field loginManager = FormAuthenticationMechanism.class.getDeclaredField("loginManager");
+            loginManager.setAccessible(true);
+            loginManager.set(mechanism, manager);
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError(exception);
+        }
+        return mechanism;
     }
 }
