@@ -32,16 +32,14 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 import static org.awaitility.Awaitility.await;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Starts sample projects with {@code quarkus:dev}, changes a source file and checks that the application is
  * recompiled and restarted.
  * <p>
- * Vaadin Copilot 25.3 bundles a Kotlin compiler whose {@code org.jetbrains.kotlin} packages are not relocated.
- * Quarkus' Kotlin recompilation then picks up Copilot's compiler classes and the restart fails with
- * {@code NoSuchFieldError}. The Kotlin test with Copilot is skipped while the Copilot jar on the class path still
- * contains these classes, and runs as soon as a fixed Copilot is used. Any other failure still fails the test.
+ * Up to version 25.3.5, Vaadin Copilot bundled a Kotlin compiler whose {@code org.jetbrains.kotlin} packages were not
+ * relocated. Quarkus' Kotlin recompilation then picked up Copilot's compiler classes and the restart failed with
+ * {@code NoSuchFieldError}. The Kotlin test with Copilot fails if a Copilot version bundles these classes again.
  *
  * @see <a href="https://github.com/mcollovati/quarkus-hilla/issues/2434">#2434</a>
  * @see <a href="https://github.com/vaadin/copilot/issues/160">vaadin/copilot#160</a>
@@ -65,10 +63,9 @@ class LiveReloadWithCopilotTest extends RunAndCheckMojoTestBase {
 
     @Test
     void kotlinSourceChange_copilotOnClassPath_reloadsApplication() throws Exception {
-        URL bundledCompiler = bundledKotlinCompiler();
-        assumeTrue(
-                bundledCompiler == null,
-                () -> "Copilot bundles an unrelocated Kotlin compiler (vaadin/copilot#160): " + bundledCompiler);
+        assertThat(bundledKotlinCompiler())
+                .as("unrelocated Kotlin compiler bundled in Copilot (vaadin/copilot#160)")
+                .isNull();
 
         testDir = initProject("projects/kotlin-app", "projects/kotlin-app-with-copilot");
 

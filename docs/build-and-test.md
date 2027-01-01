@@ -16,9 +16,10 @@ mvn -DskipTests -DskipITs=true install
 
 ### Vaadin versions on main
 
-`main` builds against the latest Vaadin pre-release (`hilla.version`, for example
-`25.4.0-alpha4`), not against snapshots. A change in a Vaadin snapshot then cannot turn pull
-requests red that did not cause it. Copilot is not released with every pre-release, so
+`main` builds against a pinned Vaadin release (`hilla.version`): the latest pre-release while
+the next Vaadin minor is in development, the latest patch release afterwards. It does not build
+against snapshots. A change in a Vaadin snapshot then cannot turn pull
+requests red that did not cause it. Copilot is not released with every Vaadin version, so
 `copilot.version` follows the version `vaadin-dev` depends on.
 
 The nightly Snapshots Validation still builds `main` against the current snapshots and replaces
@@ -29,7 +30,7 @@ these versions itself. When it fails because Vaadin changed an API:
    mvn -Dhilla.version=25.4-SNAPSHOT -Dcopilot.version=25.4-SNAPSHOT verify
    ```
 2. Merge it together with raising `hilla.version` (and `copilot.version`) to the first
-   pre-release that contains the change.
+   release or pre-release that contains the change.
 
 ## Testing
 

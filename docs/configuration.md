@@ -32,12 +32,94 @@ See [Endpoints Live Reload](features.md#endpoints-live-reload) for how the featu
 
 ## 🔒 Security
 
-| Property                                                 | Type    | Default   | Description                                                                                    |
+| Property                                                 | Type    | Default   | Description                                                                                      |
 |----------------------------------------------------------|---------|-----------|--------------------------------------------------------------------------------------------------|
-| `vaadin.security.logout-path`                            | String  | `/logout` | Path of the logout HTTP POST endpoint handling logout requests.                                |
-| `vaadin.security.post-logout-redirect-uri`               | String  | -         | URI to redirect to after successful logout.                                                    |
-| `vaadin.security.logout-invalidate-session`              | Boolean | `true`    | Whether HTTP session should be invalidated on logout.                                          |
-| `vaadin.security.navigation-access-control.enabled`      | Boolean | `true`    | Whether access to Flow views is checked. See [Route Security](#route-security).                |
+| `vaadin.security.logout-path`                            | String  | `/logout` | Path of the logout HTTP POST endpoint handling logout requests. Form authentication only.        |
+| `vaadin.security.post-logout-redirect-uri`               | String  | -         | URI to redirect to after successful logout. Form authentication only.                            |
+| `vaadin.security.logout-invalidate-session`              | Boolean | `true`    | Whether HTTP session should be invalidated on logout. Form authentication only.                  |
+| `vaadin.security.oidc-login-path`                        | String  | `/oidc/login` | Path that starts the login of OIDC applications, see [OIDC login](#oidc-login). Since 25.4.0. |
+| `vaadin.security.navigation-access-control.enabled`      | Boolean | `true`    | Whether access to Flow views is checked. See [Route Security](#route-security).                  |
+
+<a id="authentication-mechanisms"></a>
+
+### Authentication Mechanisms
+
+The security integration is active when the application uses one of the following Quarkus
+authentication mechanisms. It checks Hilla endpoints and Flow views against the current Quarkus
+`SecurityIdentity`.
+
+| Mechanism                                                                                                         | Activated by                                               |
+|-------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------|
+| [Form](https://quarkus.io/guides/security-authentication-mechanisms#form-auth)                                    | `quarkus.http.auth.form.enabled=true`                      |
+| [Basic](https://quarkus.io/guides/security-basic-authentication) ![Since 25.4.0](https://flat.badgen.net/static/Since/25.4.0/007bff?scale=1.1) | `quarkus.http.auth.basic=true`, set explicitly             |
+| [OIDC](https://quarkus.io/guides/security-oidc-code-flow-authentication) ![Since 25.4.0](https://flat.badgen.net/static/Since/25.4.0/007bff?scale=1.1)  | The `quarkus-oidc` extension                               |
+| [JWT](https://quarkus.io/guides/security-jwt) ![Since 25.4.0](https://flat.badgen.net/static/Since/25.4.0/007bff?scale=1.1)                             | The `quarkus-smallrye-jwt` extension                       |
+
+If more than one mechanism is configured, form authentication takes precedence. The form login
+page, the form login handling and the logout endpoint configured by `vaadin.security.logout-*`
+apply to form authentication only.
+
+> [!IMPORTANT]
+> Since 25.4.0, applications using Basic, OIDC or JWT authentication get the access check for Flow
+> views described in [Route Security](#route-security). Flow views without an access annotation
+> are denied after the upgrade. Add the annotations, or disable the access check with
+> `vaadin.security.navigation-access-control.enabled=false` as a transitional measure.
+
+With Basic, OIDC or JWT authentication:
+
+- Anonymous requests that require authentication, such as loading a protected Flow view, get the
+  challenge of the Quarkus mechanism: Basic and bearer token authentication answer with
+  `401 Unauthorized`, the OIDC `web-app` application type redirects to the OpenID Connect provider.
+- Basic and JWT have no login view. Anonymous users navigating from a public view to a protected
+  view within the application get Vaadin's error view. Set a login view with
+  `NavigationAccessControlConfigurer.withLoginView(...)` to redirect them instead.
+- Logout is handled by Quarkus. For the OIDC `web-app` application type, configure
+  `quarkus.oidc.logout.path` to enable RP-initiated logout.
+- Use [Quarkus HTTP permissions](https://quarkus.io/guides/security-authorize-web-endpoints-reference)
+  to protect paths outside Flow views and Hilla endpoints, for example REST endpoints. The extension
+  does not require authentication for them.
+
+<a id="oidc-login"></a>
+
+#### OIDC login
+
+With the OIDC application types `web-app` and `hybrid`, the extension provides a path that starts the
+login at the OpenID Connect provider, `/oidc/login` by default. It is the login view for Flow
+navigation: anonymous users who navigate to a protected view log in at the provider and return to that
+view.
+
+```properties
+quarkus.oidc.auth-server-url=https://provider.example.com/realms/my-realm
+quarkus.oidc.client-id=my-app
+quarkus.oidc.credentials.secret=${OIDC_SECRET}
+quarkus.oidc.application-type=web-app
+quarkus.oidc.logout.path=/logout
+quarkus.oidc.logout.clear-site-data=cookies
+```
+
+- To offer a login button, link to the path with a full page load, for example an `Anchor` with
+  `setRouterIgnore(true)` or `window.location.href = '/oidc/login'` in a React view. After the login,
+  the user returns to the root of the application if no protected view was requested.
+- If you set `quarkus.oidc.authentication.redirect-path`, also set
+  `quarkus.oidc.authentication.restore-path-after-redirect=true`. Otherwise users stay on the redirect
+  path after the login.
+- The application type is read from the default tenant. Applications that configure OIDC in code or only
+  use other tenants set the login view themselves with `withLoginView("/oidc/login")`.
+- A login view set by the application takes precedence.
+- If an HTTP permission of the application covers the path, for example a `deny` policy for `/*`, permit
+  the path explicitly. The extension still requires the login for it.
+- The path is reserved in every application with the `quarkus-oidc` extension. If a view of the
+  application uses `/oidc/login`, set `vaadin.security.oidc-login-path` to another path.
+- `quarkus.oidc.logout.path` does not end the HTTP session, which holds the state of the Flow UI.
+  `quarkus.oidc.logout.clear-site-data=cookies` makes the browser drop the session cookie on logout, so the
+  next user starts with a new session. Browsers follow it only over HTTPS and on `localhost`.
+- With `quarkus.http.auth.proactive=false`, Quarkus handles the redirect path and the logout path only if
+  they require authentication:
+
+  ```properties
+  quarkus.http.auth.permission.oidc.paths=/callback,/logout
+  quarkus.http.auth.permission.oidc.policy=authenticated
+  ```
 
 <a id="route-security"></a>
 
@@ -47,8 +129,8 @@ See [Endpoints Live Reload](features.md#endpoints-live-reload) for how the featu
 ![Since 25.2.2](https://flat.badgen.net/static/Since/25.2.2/007bff?scale=1.1)
 ![Since 25.3.0](https://flat.badgen.net/static/Since/25.3.0/007bff?scale=1.1)
 
-With Quarkus form authentication enabled (`quarkus.http.auth.form.enabled=true`), the extension
-checks access to Flow views with Vaadin's `NavigationAccessControl`. Access is declared with an
+With a supported [authentication mechanism](#authentication-mechanisms), the extension checks
+access to Flow views with Vaadin's `NavigationAccessControl`. Access is declared with an
 annotation on the view class or one of its superclasses:
 
 | Annotation          | Access                                          |
@@ -72,8 +154,10 @@ checked in addition to the annotation of the view.
 #### Login view
 
 Anonymous users who open a view that requires authentication are redirected to the login view.
-The extension uses `quarkus.http.auth.form.login-page` as the login view, so navigation within
-the application and the Quarkus form login redirect lead to the same page.
+With form authentication, the extension uses `quarkus.http.auth.form.login-page` as the login
+view, so navigation within the application and the Quarkus form login redirect lead to the same
+page. OIDC applications use the [OIDC login](#oidc-login) path. Basic and JWT have no default login
+view.
 
 Since 25.3.0, the access control is customized with a
 [configurer](#customizing-the-access-control). An application can still replace it with its own
@@ -102,8 +186,9 @@ change in any release.
 
 > [!IMPORTANT]
 > Quarkus-Hilla 25.1.4 and 25.2.1 enabled the access check for Flow views by default
-> ([#2264](https://github.com/mcollovati/quarkus-hilla/pull/2264)). After the upgrade, applications
-> using Quarkus form authentication can no longer open Flow views without an access annotation.
+> ([#2264](https://github.com/mcollovati/quarkus-hilla/pull/2264)), and 25.4.0 extends it to Basic,
+> OIDC and JWT authentication. After the upgrade, Flow views without an access annotation can no
+> longer be opened.
 > The following property restores the previous behavior until the annotations are in place.
 
 ```properties
@@ -296,4 +381,4 @@ See [Vaadin Copilot Integration](copilot-integration.md) for service discovery m
 
 ## 🏗️ Vaadin Build
 
-Vaadin build properties such as `vaadin.build.enabled` and `vaadin.build.*` are provided by the official [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/), not by Quarkus-Hilla. See [Vaadin Quarkus Production Mode](https://vaadin.com/docs/latest/flow/integrations/quarkus#production-mode) for current behavior. Legacy Quarkus-Hilla build plugin behavior before Vaadin 25.0 is documented in [v24 Docs](v24-docs.md#vaadin-247-249-embedded-build-plugin--workaround).
+Vaadin build properties such as `vaadin.build.enabled` and `vaadin.build.*` are provided by the official [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus), not by Quarkus-Hilla. See [Vaadin Quarkus Production Mode](https://vaadin.com/docs/latest/flow/integrations/quarkus#production-mode) for current behavior. Legacy Quarkus-Hilla build plugin behavior before Vaadin 25.0 is documented in [v24 Docs](v24-docs.md#vaadin-247-249-embedded-build-plugin--workaround).

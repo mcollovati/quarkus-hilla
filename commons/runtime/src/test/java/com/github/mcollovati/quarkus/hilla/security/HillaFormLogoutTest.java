@@ -23,10 +23,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
-import io.quarkus.security.identity.IdentityProviderManager;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.Cookie;
@@ -42,10 +46,91 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class HillaFormLogoutTest {
+
+    @Test
+    void logout_sharedCookieName_expiresEveryPath() throws Exception {
+        for (String incoming : List.of("", "auth=encrypted-credential")) {
+            var handler = new FormLogoutHandler(
+                    new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", null, false),
+                    () -> Set.of(new FormLogoutHandler.CookieScope("auth", "/app", null, true, CookieSameSite.STRICT)));
+
+            List<HttpCookie> expired = parse(logout(handler, incoming));
+            assertEquals(2, expired.size());
+            assertEquals(
+                    Set.of("/", "/app"),
+                    expired.stream().map(HttpCookie::getPath).collect(Collectors.toSet()));
+            assertTrue(expired.stream().allMatch(cookie -> cookie.getValue().isEmpty() && cookie.getMaxAge() == 0));
+        }
+    }
+
+    @Test
+    void logout_implicitCookiePath_expiresPostDirectoryAndRootIndependently() throws Exception {
+        for (String incoming : List.of("", "auth=encrypted-credential")) {
+            for (String path : new String[] {null, ""}) {
+                var handler = new FormLogoutHandler(
+                        new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", null, false),
+                        () -> FormLoginSettings.cookieScopes(
+                                new FormLogoutHandler.CookieScope("auth", path, null, true, CookieSameSite.STRICT),
+                                "/app/j_security_check",
+                                "/mount/"));
+
+                List<HttpCookie> expired = parse(logout(handler, incoming));
+                assertEquals(2, expired.size());
+                assertEquals(
+                        Set.of("/", "/mount/app"),
+                        expired.stream().map(HttpCookie::getPath).collect(Collectors.toSet()));
+                assertTrue(expired.stream().allMatch(cookie -> cookie.getValue().isEmpty() && cookie.getMaxAge() == 0));
+            }
+        }
+    }
+
+    @Test
+    void logout_sharedCookieName_expiresEveryDomain() throws Exception {
+        var handler = new FormLogoutHandler(
+                new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", null, false),
+                () -> Set.of(
+                        new FormLogoutHandler.CookieScope("auth", "/", "example.com", true, CookieSameSite.STRICT)));
+
+        List<HttpCookie> expired = parse(logout(handler, "auth=encrypted-credential"));
+        assertEquals(2, expired.size());
+        assertTrue(expired.stream().anyMatch(cookie -> cookie.getDomain() == null));
+        assertTrue(expired.stream().anyMatch(cookie -> "example.com".equals(cookie.getDomain())));
+        assertTrue(expired.stream().allMatch(cookie -> cookie.getValue().isEmpty() && cookie.getMaxAge() == 0));
+    }
+
+    @Test
+    void logout_authenticatingMechanism_preservesScopedExpiryAttributes() throws Exception {
+        var handler = new FormLogoutHandler(
+                new HillaFormAuthenticationMechanism.Config(
+                        "__Secure-auth", "/", "/logout", null, false, "/", null, true, CookieSameSite.STRICT),
+                () -> Set.of(
+                        new FormLogoutHandler.CookieScope("__Secure-auth", "/app", null, true, CookieSameSite.STRICT)));
+
+        // Quarkus 3 stores the cookie name and path of the mechanism, Quarkus 4 its login manager.
+        PersistentLoginManager loginManager = loginManager("__Secure-auth", "/", null);
+        List<String> headers = logout(
+                handler,
+                "__Secure-auth=encrypted-credential",
+                context -> context.put(
+                                HttpAuthenticationMechanism.class.getName(), mock(FormAuthenticationMechanism.class))
+                        .put("io.quarkus.vertx.http.runtime.security.form.cookie-name", "__Secure-auth")
+                        .put("io.quarkus.vertx.http.runtime.security.form.cookie-path", "/")
+                        .put("io.quarkus.vertx.http.runtime.security.form.login-manager", loginManager));
+
+        List<HttpCookie> expired = parse(headers);
+        assertEquals(2, expired.size());
+        assertTrue(expired.stream()
+                .allMatch(cookie -> cookie.getValue().isEmpty()
+                        && cookie.getMaxAge() == 0
+                        && cookie.getSecure()
+                        && cookie.isHttpOnly()));
+        assertTrue(headers.stream().allMatch(header -> header.contains("SameSite=Strict")));
+    }
 
     @Test
     void logout_defaultCookiePath_clearsAuthenticationCookie() throws Exception {
@@ -92,12 +177,10 @@ class HillaFormLogoutTest {
             when(context.request()).thenReturn(request);
             when(context.response()).thenReturn(response);
             when(request.isSSL()).thenReturn(true);
-            var mechanism = new HillaFormAuthenticationMechanism(
-                    mock(FormAuthenticationMechanism.class),
-                    new HillaFormAuthenticationMechanism.Config(
-                            name, "/", "/logout", null, false, "/", null, true, CookieSameSite.STRICT));
+            var handler = new FormLogoutHandler(new HillaFormAuthenticationMechanism.Config(
+                    name, "/", "/logout", null, false, "/", null, true, CookieSameSite.STRICT));
 
-            mechanism.authenticate(context, mock(IdentityProviderManager.class));
+            handler.handle(context);
 
             ArgumentCaptor<Cookie> cookie = ArgumentCaptor.forClass(Cookie.class);
             verify(response).addCookie(cookie.capture());
@@ -110,6 +193,121 @@ class HillaFormLogoutTest {
         }
     }
 
+    @Test
+    void logout_httpPrefixedCookies_setsSecure() {
+        for (String name : new String[] {"__Host-auth", "__Secure-auth"}) {
+            RoutingContext context = mock(RoutingContext.class);
+            HttpServerRequest request = mock(HttpServerRequest.class);
+            HttpServerResponse response = mock(HttpServerResponse.class);
+            when(context.normalizedPath()).thenReturn("/logout");
+            when(context.request()).thenReturn(request);
+            when(context.response()).thenReturn(response);
+            var handler = new FormLogoutHandler(new HillaFormAuthenticationMechanism.Config(
+                    name, "/", "/logout", null, false, "/", null, true, CookieSameSite.STRICT));
+
+            handler.handle(context);
+
+            ArgumentCaptor<Cookie> cookie = ArgumentCaptor.forClass(Cookie.class);
+            verify(response).addCookie(cookie.capture());
+            assertTrue(cookie.getValue().isSecure(), name);
+        }
+    }
+
+    @Test
+    void logout_requestCookie_expiredBeforeAuthentication() {
+        RoutingContext context = mock(RoutingContext.class);
+        HttpServerRequest request = mock(HttpServerRequest.class);
+        Cookie requestCookie = Cookie.cookie("auth", "encrypted-credential");
+        when(context.normalizedPath()).thenReturn("/logout");
+        when(context.request()).thenReturn(request);
+        when(context.response()).thenReturn(mock(HttpServerResponse.class));
+        when(request.cookies("auth")).thenReturn(Set.of(requestCookie));
+        var handler = new FormLogoutHandler(new HillaFormAuthenticationMechanism.Config(
+                "auth", "/", "/logout", null, false, "/app", "example.com", true, CookieSameSite.LAX));
+
+        handler.handle(context);
+
+        assertEquals("", requestCookie.getValue());
+        assertEquals(0, requestCookie.getMaxAge());
+        assertEquals("/app", requestCookie.getPath());
+        assertEquals("example.com", requestCookie.getDomain());
+        verify(context).next();
+    }
+
+    @Test
+    void handle_otherPath_passesRequestOn() {
+        RoutingContext context = mock(RoutingContext.class);
+        when(context.normalizedPath()).thenReturn("/app");
+        var handler =
+                new FormLogoutHandler(new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", null, false));
+
+        handler.handle(context);
+
+        verify(context).next();
+        verify(context, never()).response();
+    }
+
+    @Test
+    void handle_postLogoutRedirect_redirectsInsteadOfPassingOn() {
+        RoutingContext context = mock(RoutingContext.class);
+        when(context.normalizedPath()).thenReturn("/logout");
+        when(context.request()).thenReturn(mock(HttpServerRequest.class));
+        when(context.response()).thenReturn(mock(HttpServerResponse.class));
+        var handler = new FormLogoutHandler(
+                new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", "/goodbye", false));
+
+        handler.handle(context);
+
+        verify(context).redirect("/goodbye");
+        verify(context, never()).next();
+    }
+
+    private static List<String> logout(FormLogoutHandler handler, String cookie) throws Exception {
+        return logout(handler, cookie, context -> {});
+    }
+
+    // Uses a server to cover the shared Vert.x cookie jar and the Set-Cookie headers actually sent.
+    private static List<String> logout(FormLogoutHandler handler, String cookie, Consumer<RoutingContext> customizer)
+            throws Exception {
+        Vertx vertx = Vertx.vertx();
+        try {
+            Router router = Router.router(vertx);
+            router.route().handler(context -> {
+                customizer.accept(context);
+                context.next();
+            });
+            router.route().handler(handler);
+            router.route().handler(context -> context.response().end());
+            var server = vertx.createHttpServer()
+                    .requestHandler(router)
+                    .listen(0, "localhost")
+                    .toCompletionStage()
+                    .toCompletableFuture()
+                    .get(10, TimeUnit.SECONDS);
+            HttpRequest.Builder request = HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + server.actualPort() + "/logout"))
+                    .timeout(Duration.ofSeconds(10));
+            if (!cookie.isEmpty()) {
+                request.header("Cookie", cookie);
+            }
+            HttpResponse<Void> response =
+                    HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals(200, response.statusCode());
+            return response.headers().allValues("Set-Cookie");
+        } finally {
+            vertx.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    private static List<HttpCookie> parse(List<String> headers) {
+        return headers.stream().map(header -> HttpCookie.parse(header).get(0)).toList();
+    }
+
+    private static PersistentLoginManager loginManager(String name, String path, String domain) {
+        return new PersistentLoginManager(
+                "logout-test-encryption-key", name, 60_000, 30_000, true, "STRICT", path, -1L, domain);
+    }
+
     private void assertLogout(String cookiePath, String cookieDomain) throws Exception {
         assertLogout(cookiePath, cookieDomain, "/app/logout");
     }
@@ -119,27 +317,16 @@ class HillaFormLogoutTest {
         String loginPath = implicitCookiePath ? "/j_security_check" : "/app/login";
         Vertx vertx = Vertx.vertx();
         try {
-            PersistentLoginManager loginManager = new PersistentLoginManager(
-                    "logout-test-encryption-key",
-                    "auth",
-                    60_000,
-                    30_000,
-                    true,
-                    "STRICT",
-                    cookiePath,
-                    -1L,
-                    cookieDomain);
-            HillaFormAuthenticationMechanism mechanism = new HillaFormAuthenticationMechanism(
-                    mock(FormAuthenticationMechanism.class),
-                    new HillaFormAuthenticationMechanism.Config(
-                            "auth", "/", logoutPath, null, false, cookiePath, cookieDomain));
+            PersistentLoginManager loginManager = loginManager("auth", cookiePath, cookieDomain);
+            FormLogoutHandler handler = new FormLogoutHandler(new HillaFormAuthenticationMechanism.Config(
+                    "auth", "/", logoutPath, null, false, cookiePath, cookieDomain));
             Router router = Router.router(vertx);
             router.get(loginPath).handler(context -> {
                 loginManager.save("user", context, "auth", null, false);
                 context.response().end();
             });
+            router.get(logoutPath).handler(handler);
             router.get(logoutPath).handler(context -> {
-                mechanism.authenticate(context, mock(IdentityProviderManager.class));
                 assertNull(loginManager.restore(context));
                 context.response().end();
             });

@@ -31,7 +31,7 @@ Hilla is an open source framework, provided by [Vaadin Ltd.](https://vaadin.com)
 
 **Quarkus-Hilla** replaces the Spring Boot backend with **Quarkus Context & Dependency Injection (CDI)** and **RESTEasy Reactive** for a simpler integration with Quarkus, while preserving the main features of the Hilla Framework, such as [Endpoints](https://vaadin.com/docs/latest/hilla/guides/endpoints), [Reactive Endpoints](https://vaadin.com/docs/latest/hilla/guides/reactive-endpoints), and [Security](https://vaadin.com/docs/latest/hilla/guides/security).
 
-It is also currently the **only Quarkus integration with Vaadin Copilot support** — the official Flow-only [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/) doesn't offer it yet.
+It is also currently the **only Quarkus integration with Vaadin Copilot support** — the official Flow-only [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus) doesn't offer it yet.
 
 > [!NOTE]
 > This is an **unofficial community extension**, and it is **neither** directly related to **nor** supported by Vaadin Ltd.
@@ -53,7 +53,7 @@ It is also currently the **only Quarkus integration with Vaadin Copilot support*
 > [!WARNING]
 > Known limitations:
 > - Vaadin Copilot support does not include JPA/Data helpers, Spring Security user switching, or full JVM hotswap integration
-> - [Stateless Authentication](https://vaadin.com/docs/latest/hilla/guides/security/spring-stateless) is not supported
+> - Hilla's Spring Security based [Stateless Authentication](https://vaadin.com/docs/latest/hilla/guides/security/spring-stateless) is not supported. Quarkus [OIDC and JWT authentication](docs/configuration.md#authentication-mechanisms) are supported
 
 ---
 
@@ -115,7 +115,7 @@ Each row applies from its Quarkus-Hilla version up to the next row above it.
 
 |                                                                                          Quarkus-Hilla                                                                                          |                                                             Quarkus                                                              |                                                          Vaadin / Hilla                                                          |
 |:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------:|:---------------------------------------------------------------------------------------------------------------------------------:|:---------------------------------------------------------------------------------------------------------------------------------:|
-| <picture><img alt="Development 25.4-SNAPSHOT" src="https://img.shields.io/badge/25.4--SNAPSHOT-orange?style=for-the-badge&logo=github"></picture> | <picture><img alt="Quarkus 3.40" src="https://img.shields.io/badge/QUARKUS-v3.40-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 25.4" src="https://img.shields.io/badge/VAADIN-v25.4-blue?style=for-the-badge&logo=Vaadin"></picture> |
+| <picture><img alt="Development 25.4-SNAPSHOT" src="https://img.shields.io/badge/25.4--SNAPSHOT-orange?style=for-the-badge&logo=github"></picture> | <picture><img alt="Quarkus 3.40.2" src="https://img.shields.io/badge/QUARKUS-v3.40.2-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 25.4" src="https://img.shields.io/badge/VAADIN-v25.4-blue?style=for-the-badge&logo=Vaadin"></picture> |
 | <picture><img alt="Maven Central 25.3.0" src="https://img.shields.io/maven-central/v/com.github.mcollovati/quarkus-hilla?style=for-the-badge&logo=apache-maven&versionPrefix=25.3.0"></picture> | <picture><img alt="Quarkus 3.33" src="https://img.shields.io/badge/QUARKUS-v3.33-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 25.3.3" src="https://img.shields.io/badge/VAADIN-v25.3.3-blue?style=for-the-badge&logo=Vaadin"></picture> |
 | <picture><img alt="Maven Central 25.2.0" src="https://img.shields.io/maven-central/v/com.github.mcollovati/quarkus-hilla?style=for-the-badge&logo=apache-maven&versionPrefix=25.2.0"></picture> | <picture><img alt="Quarkus 3.33" src="https://img.shields.io/badge/QUARKUS-v3.33-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 25.2" src="https://img.shields.io/badge/VAADIN-v25.2-blue?style=for-the-badge&logo=Vaadin"></picture> |
 | <picture><img alt="Maven Central 25.1.0" src="https://img.shields.io/maven-central/v/com.github.mcollovati/quarkus-hilla?style=for-the-badge&logo=apache-maven&versionPrefix=25.1.0"></picture> | <picture><img alt="Quarkus 3.32" src="https://img.shields.io/badge/QUARKUS-v3.32-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 25.1" src="https://img.shields.io/badge/VAADIN-v25.1-blue?style=for-the-badge&logo=Vaadin"></picture> |
@@ -126,9 +126,11 @@ Each row applies from its Quarkus-Hilla version up to the next row above it.
 | <picture><img alt="Maven Central 1.x" src="https://img.shields.io/maven-central/v/com.github.mcollovati/quarkus-hilla?style=for-the-badge&logo=apache-maven&versionPrefix=1"></picture>          | <picture><img alt="Quarkus 2.16" src="https://img.shields.io/badge/QUARKUS-v2.16-blue?style=for-the-badge&logo=Quarkus"></picture> | <picture><img alt="Vaadin 23.3" src="https://img.shields.io/badge/VAADIN-v23.3-blue?style=for-the-badge&logo=Vaadin"></picture> |
 
 > [!NOTE]
-> Quarkus-Hilla's major/minor version matches Vaadin/Hilla. The Quarkus and Vaadin columns show minimum versions, which can shift within a line — e.g. Vaadin `25.0.9` raised the [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/) baseline from Quarkus `3.27` to `3.32`, so Quarkus-Hilla `25.0.2` needs the newer Quarkus. The Quarkus column is what the bundled Vaadin Quarkus extension requires, not the version Quarkus-Hilla is built with.
+> Quarkus-Hilla's major/minor version matches Vaadin/Hilla. The Quarkus and Vaadin columns show minimum versions, which can shift within a line — e.g. Vaadin `25.0.9` raised the [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus) baseline from Quarkus `3.27` to `3.32`, so Quarkus-Hilla `25.0.2` needs the newer Quarkus. Vaadin `25.4` raised it from `3.33` to `3.40.2`. The Quarkus column is what the bundled Vaadin Quarkus extension requires, not the version Quarkus-Hilla is built with.
 >
-> Quarkus 4: supported _(since 25.4)_ alongside Quarkus 3. The published artifacts are built against Quarkus 3 and run unchanged on Quarkus 4; CI tests both lines, including the Quarkus 3 build running on Quarkus 4.
+> From Vaadin `25.4` on, the Vaadin Quarkus extension is developed in the [Flow repository](https://github.com/vaadin/flow/tree/main/vaadin-quarkus) and `com.vaadin:vaadin-quarkus` has the same version as Flow (`25.4.x` instead of `3.x`). The `quarkus.version` in the Flow root POM is the version it is built with; the minimum is stated in the Vaadin release notes. Up to Vaadin `25.3` it is developed in [vaadin/quarkus](https://github.com/vaadin/quarkus).
+>
+> Quarkus 4: supported _(since 25.4)_ alongside Quarkus 3. The published artifacts are built against Quarkus 3 and run unchanged on Quarkus 4; CI tests both lines, including the Quarkus 3 build running on Quarkus 4. The Vaadin Quarkus extension `25.4` itself targets Quarkus 3; its Quarkus 4 support is tracked in [vaadin/flow#28001](https://github.com/vaadin/flow/issues/28001). Known limitation: native images built with Quarkus 4 do not find the available translation locales (`vaadin-i18n`), see [vaadin/flow#28036](https://github.com/vaadin/flow/pull/28036).
 >
 > On v24 or older? See [v24 Docs](docs/v24-docs.md) for setup notes and workarounds.
 
@@ -143,7 +145,7 @@ Each row applies from its Quarkus-Hilla version up to the next row above it.
 | Vaadin version | Status | Details |
 | --- | --- | --- |
 | `25.3.0` – `25.3.2` | Avoid with Quarkus-Hilla `25.3` | They manage Hilla `25.3.0` – `25.3.2`: in development mode, the TypeScript checker can report `TS2307` for `Frontend/generated/file-routes`. Use Vaadin `25.3.3` or newer. See [vaadin/hilla#6040](https://github.com/vaadin/hilla/issues/6040). |
-| `25.3.0` and newer, until the Copilot fix ships | Workaround needed for Kotlin projects | Copilot bundles an unrelocated Kotlin compiler, so Kotlin hot reload in development mode fails with `Error restarting Quarkus`. Exclude `com.vaadin:copilot` on the `quarkus-hilla` (or `quarkus-hilla-react`) dependency, see [Copilot: Kotlin Projects](docs/copilot-integration.md#kotlin-projects) and [vaadin/copilot#160](https://github.com/vaadin/copilot/issues/160). |
+| `25.3.0` – `25.3.5` | Workaround needed for Kotlin projects | Copilot bundles an unrelocated Kotlin compiler, so Kotlin hot reload in development mode fails with `Error restarting Quarkus`. Use Vaadin `25.3.6` or newer, or exclude `com.vaadin:copilot` on the `quarkus-hilla` (or `quarkus-hilla-react`) dependency, see [Copilot: Kotlin Projects](docs/copilot-integration.md#kotlin-projects) and [vaadin/copilot#160](https://github.com/vaadin/copilot/issues/160). |
 
 ---
 

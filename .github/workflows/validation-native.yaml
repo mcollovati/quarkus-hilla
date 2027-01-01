@@ -16,7 +16,7 @@ env:
   REF_NAME: ${{ github.ref_name }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   # Keep in sync with QUARKUS_4_VERSION in validation.yaml
-  QUARKUS_4_VERSION: 4.0.0
+  QUARKUS_4_VERSION: 4.0.2.1
 jobs:
   changes:
     name: Compute changes

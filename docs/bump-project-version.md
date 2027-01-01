@@ -87,7 +87,7 @@ The Maven Central badges at the top of the README are **not** touched.
 
 ### ⚠️ Always verify the cloned Quarkus baseline
 
-The script clones the previous row's Quarkus column as a starting point, not a verified value, and prints a warning when it does. Vaadin's [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/) has silently raised its minimum Quarkus version between **patch** releases before — e.g. Vaadin `25.0.9` moved the baseline from Quarkus `3.27` to `3.32` after Flow adopted Jackson `3.1.x`, with no corresponding Quarkus-Hilla minor bump to hang the change on. Before trusting the cloned value, check the actual `vaadin-quarkus-extension-parent` / Quarkus version pulled in by the new release, not just what the previous minor used.
+The script clones the previous row's Quarkus column as a starting point, not a verified value, and prints a warning when it does. Vaadin's [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus) has silently raised its minimum Quarkus version between **patch** releases before — e.g. Vaadin `25.0.9` moved the baseline from Quarkus `3.27` to `3.32` after Flow adopted Jackson `3.1.x`, with no corresponding Quarkus-Hilla minor bump to hang the change on. Before trusting the cloned value, check the Quarkus version the new release requires, not just what the previous minor used: since Vaadin 25.4 it is the `quarkus.version` property in the [Flow root POM](https://github.com/vaadin/flow/blob/main/pom.xml) at the tag of the Flow version that the platform manages; for older lines, check the branch in [vaadin/quarkus](https://github.com/vaadin/quarkus).
 
 ## Idempotency
 

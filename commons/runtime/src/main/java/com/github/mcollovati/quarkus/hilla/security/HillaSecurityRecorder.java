@@ -17,6 +17,7 @@ package com.github.mcollovati.quarkus.hilla.security;
 
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Singleton;
+import java.util.LinkedHashSet;
 import java.util.function.Supplier;
 
 import com.vaadin.flow.internal.UsageStatistics;
@@ -26,11 +27,15 @@ import io.quarkus.arc.ClientProxy;
 import io.quarkus.arc.InjectableBean;
 import io.quarkus.arc.runtime.BeanContainer;
 import io.quarkus.runtime.annotations.Recorder;
+import io.quarkus.security.AuthenticationException;
+import io.quarkus.vertx.http.runtime.FormAuthConfig;
 import io.quarkus.vertx.http.runtime.VertxHttpConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
+import io.quarkus.vertx.http.runtime.security.HttpSecurityRecorder;
 import io.smallrye.config.SmallRyeConfig;
+import io.vertx.core.Handler;
 import io.vertx.core.http.CookieSameSite;
-import org.eclipse.microprofile.config.Config;
+import io.vertx.ext.web.RoutingContext;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.slf4j.LoggerFactory;
 
@@ -39,38 +44,101 @@ import com.github.mcollovati.quarkus.hilla.QuarkusHillaExtension;
 @Recorder
 public class HillaSecurityRecorder {
 
-    private static final String FORM_LOGIN_PAGE = "quarkus.http.auth.form.login-page";
-
     public Supplier<HillaFormAuthenticationMechanism> setupFormAuthenticationMechanism() {
         return () -> {
-            Config config = ConfigProvider.getConfig();
-            VaadinSecurityConfig securityConfig =
-                    config.unwrap(SmallRyeConfig.class).getConfigMapping(VaadinSecurityConfig.class);
-            var formConfig = config.unwrap(SmallRyeConfig.class)
-                    .getConfigMapping(VertxHttpConfig.class)
-                    .auth()
-                    .form();
-            var authConfig = new HillaFormAuthenticationMechanism.Config(
-                    formConfig.cookieName(),
-                    formConfig.landingPage().orElse("/"),
-                    securityConfig.logoutPath(),
-                    securityConfig.postLogoutRedirectUri().orElse(null),
-                    securityConfig.logoutInvalidateSession(),
-                    formConfig.cookiePath().orElse("/"),
-                    formConfig.cookieDomain().orElse(null),
-                    formConfig.httpOnlyCookie(),
-                    CookieSameSite.valueOf(formConfig.cookieSameSite().name()));
-            FormAuthenticationMechanism delegate =
-                    Arc.container().instance(FormAuthenticationMechanism.class).get();
-            return new HillaFormAuthenticationMechanism(delegate, authConfig);
+            FormAuthenticationMechanism delegate = formAuthenticationMechanism();
+            FormLoginSettings settings = formLoginSettings(delegate);
+            return new HillaFormAuthenticationMechanism(delegate, logoutConfig(settings.landingPage()));
         };
     }
 
-    public void configureHttpSecurityPolicy(BeanContainer container) {
-        Config config = ConfigProvider.getConfig();
+    /**
+     * Creates the filter that handles requests to {@code vaadin.security.logout-path}.
+     *
+     * @param rootPath the normalized HTTP root path, including its trailing slash
+     * @return the logout filter
+     */
+    public Handler<RoutingContext> formLogoutHandler(String rootPath) {
+        return new FormLogoutHandler(logoutConfig(formConfig().landingPage().orElse("/")), () -> {
+            var scopes = new LinkedHashSet<>(FormLoginSettings.cookieScopes(formConfig(), rootPath));
+            scopes.addAll(FormLoginSettings.cookieScopes(formAuthenticationMechanism(), rootPath));
+            return scopes;
+        });
+    }
+
+    /**
+     * Configures the HTTP security policy.
+     *
+     * @param container the CDI bean container
+     * @param formAuthentication whether form authentication is used, which permits the form login paths
+     */
+    public void configureHttpSecurityPolicy(BeanContainer container, boolean formAuthentication) {
         HillaSecurityPolicy policy = container.beanInstance(HillaSecurityPolicy.class);
-        policy.withFormLogin(config);
+        if (formAuthentication) {
+            policy.withFormLogin(
+                    formLoginSettings(formAuthenticationMechanism()).publicPaths());
+        }
         markSecurityPolicyUsed();
+    }
+
+    /**
+     * Creates the handler that answers failed authentication when the identity is resolved on demand
+     * ({@code quarkus.http.auth.proactive=false}).
+     * <p>
+     * Quarkus REST then replaces the handler of Quarkus HTTP and leaves the response to its exception mappers.
+     * On top of a servlet container, which Vaadin needs, it does not register them for these failures, and a
+     * redirect of the OIDC login ends as {@code 401 Unauthorized}.
+     *
+     * @return the failure handler
+     */
+    public Handler<RoutingContext> lazyAuthenticationFailureHandler() {
+        return ctx -> {
+            if (!(ctx.failure() instanceof AuthenticationException)
+                    || ctx.response().ended()) {
+                ctx.next();
+                return;
+            }
+            new HttpSecurityRecorder.DefaultAuthFailureHandler() {
+                @Override
+                protected void proceed(Throwable failure) {
+                    ctx.end();
+                }
+            }.accept(ctx, ctx.failure());
+        };
+    }
+
+    // The CDI bean is the mechanism Quarkus uses, also when it is set up with HttpSecurity.
+    private static FormAuthenticationMechanism formAuthenticationMechanism() {
+        return ClientProxy.unwrap(
+                Arc.container().instance(FormAuthenticationMechanism.class).get());
+    }
+
+    private static FormLoginSettings formLoginSettings(FormAuthenticationMechanism mechanism) {
+        return FormLoginSettings.of(mechanism, formConfig());
+    }
+
+    private static FormAuthConfig formConfig() {
+        return ConfigProvider.getConfig()
+                .unwrap(SmallRyeConfig.class)
+                .getConfigMapping(VertxHttpConfig.class)
+                .auth()
+                .form();
+    }
+
+    private static HillaFormAuthenticationMechanism.Config logoutConfig(String landingPage) {
+        VaadinSecurityConfig securityConfig =
+                ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(VaadinSecurityConfig.class);
+        FormAuthConfig formConfig = formConfig();
+        return new HillaFormAuthenticationMechanism.Config(
+                formConfig.cookieName(),
+                landingPage,
+                securityConfig.logoutPath(),
+                securityConfig.postLogoutRedirectUri().orElse(null),
+                securityConfig.logoutInvalidateSession(),
+                formConfig.cookiePath().orElse("/"),
+                formConfig.cookieDomain().orElse(null),
+                formConfig.httpOnlyCookie(),
+                CookieSameSite.valueOf(formConfig.cookieSameSite().name()));
     }
 
     /**
@@ -79,8 +147,12 @@ public class HillaSecurityRecorder {
      *
      * @param container the CDI bean container
      * @param enabled whether navigation access control is permitted by the build-time configuration
+     * @param formAuthentication whether form authentication is used; only then the form login page is
+     *     applied as login view
+     * @param oidcLoginUrl the path that starts the OIDC login, or {@code null} if OIDC is not used
      */
-    public void configureNavigationAccessControl(BeanContainer container, boolean enabled) {
+    public void configureNavigationAccessControl(
+            BeanContainer container, boolean enabled, boolean formAuthentication, String oidcLoginUrl) {
         boolean extensionAccessControl = isExtensionBean(NavigationAccessControl.class);
         if (extensionAccessControl) {
             InjectableBean<NavigationAccessControlConfigurer> configurerBean =
@@ -113,8 +185,10 @@ public class HillaSecurityRecorder {
                     throw new IllegalStateException(message + " Otherwise vaadin.security.navigation-access-control"
                             + ".enabled=false has no effect.");
                 }
-                LoggerFactory.getLogger(HillaSecurityRecorder.class)
-                        .warn("{} Otherwise {} is not applied as its login view.", message, FORM_LOGIN_PAGE);
+                if (formAuthentication || oidcLoginUrl != null) {
+                    LoggerFactory.getLogger(HillaSecurityRecorder.class)
+                            .warn("{} Otherwise the login page is not applied as its login view.", message);
+                }
                 return;
             }
         }
@@ -122,18 +196,21 @@ public class HillaSecurityRecorder {
         // Unwrapped, so that a normal-scoped bean can be inspected.
         NavigationAccessControl accessControl =
                 ClientProxy.unwrap(container.beanInstance(NavigationAccessControl.class));
-        // Read at startup, as Quarkus does for its own form login redirect.
-        var loginPage = ConfigProvider.getConfig().getOptionalValue(FORM_LOGIN_PAGE, String.class);
+        // The login page Quarkus redirects to, set up with properties or HttpSecurity.
+        // Other mechanisms have no login page.
+        FormLoginSettings settings = formAuthentication ? formLoginSettings(formAuthenticationMechanism()) : null;
         if (extensionAccessControl) {
-            container
-                    .beanInstance(NavigationAccessControlConfigurer.class)
-                    .configureLoginView(accessControl, loginPage.orElse(null));
+            container.beanInstance(NavigationAccessControlConfigurer.class).configureLoginView(accessControl, settings);
         }
         // Names what set the login view in log and error messages.
         String owner = extensionAccessControl
                 ? NavigationAccessControlConfigurer.class.getSimpleName()
                 : accessControl.getClass().getName();
-        loginPage.ifPresent(page -> applyLoginView(accessControl, owner, page));
+        if (settings != null && settings.loginPage() != null) {
+            applyLoginView(accessControl, owner, settings);
+        } else if (oidcLoginUrl != null && OidcLoginServlet.isCodeFlow(ConfigProvider.getConfig())) {
+            applyOidcLoginView(accessControl, oidcLoginUrl);
+        }
         if (!enabled) {
             // Never turns the access control on, an application disabling its
             // own bean keeps that state.
@@ -152,19 +229,21 @@ public class HillaSecurityRecorder {
         return Arc.container().select(type).getHandle().getBean();
     }
 
-    private static void applyLoginView(NavigationAccessControl accessControl, String owner, String loginPage) {
+    private static void applyLoginView(
+            NavigationAccessControl accessControl, String owner, FormLoginSettings settings) {
+        String loginPage = settings.loginPage();
         if (accessControl instanceof QuarkusNavigationAccessControl ours) {
             Class<?> loginViewClass = ours.currentLoginViewClass();
             String loginUrl = ours.currentLoginUrl();
             if (loginViewClass != null) {
                 // The route of a login view class cannot be compared reliably
                 // at startup, so it is kept rather than reported as a conflict.
-                logKeptLoginView(owner, loginViewClass.getName(), loginPage);
+                logKeptLoginView(owner, loginViewClass.getName(), settings);
             } else if (loginUrl != null && !loginUrl.equals(loginPage)) {
                 throw new IllegalStateException(owner + " sets the login view "
-                        + loginUrl + ", which conflicts with " + FORM_LOGIN_PAGE + "=" + loginPage
-                        + ". The login view is taken from that property: remove the setLoginView call from the "
-                        + "bean, or set the property to the same view.");
+                        + loginUrl + ", which conflicts with " + settings.describeLoginPage()
+                        + ". The login view is taken from the form login page: remove the setLoginView call from "
+                        + "the bean, or set the form login page to the same view.");
             } else {
                 // A no-op if the same login view is already set.
                 accessControl.setLoginView(loginPage);
@@ -176,18 +255,46 @@ public class HillaSecurityRecorder {
         } catch (IllegalStateException alreadySet) {
             // A bean not extending QuarkusNavigationAccessControl cannot be
             // inspected, so its own login view is kept.
-            logKeptLoginView(owner, alreadySet.getMessage(), loginPage);
+            logKeptLoginView(owner, alreadySet.getMessage(), settings);
         }
     }
 
-    private static void logKeptLoginView(String owner, String kept, String loginPage) {
-        LoggerFactory.getLogger(HillaSecurityRecorder.class)
-                .info(
-                        "Keeping the login view of {} ({}). {}={} is not applied to navigation within the application.",
-                        owner,
-                        kept,
-                        FORM_LOGIN_PAGE,
-                        loginPage);
+    // A default only: unlike the form login page, a login view set by the application does not conflict.
+    private static void applyOidcLoginView(NavigationAccessControl accessControl, String oidcLoginUrl) {
+        if (accessControl instanceof QuarkusNavigationAccessControl ours
+                && (ours.currentLoginViewClass() != null || ours.currentLoginUrl() != null)) {
+            return;
+        }
+        try {
+            // Flow does not check access to a view at the path of the login view. The path belongs to a servlet,
+            // but an application may have a view there as well. With a query the URL never equals a view path.
+            accessControl.setLoginView(oidcLoginUrl + "?navigation");
+        } catch (IllegalStateException alreadySet) {
+            LoggerFactory.getLogger(HillaSecurityRecorder.class)
+                    .debug(
+                            "Keeping the login view of {}",
+                            accessControl.getClass().getName(),
+                            alreadySet);
+        }
+    }
+
+    private static void logKeptLoginView(String owner, String kept, FormLoginSettings settings) {
+        var logger = LoggerFactory.getLogger(HillaSecurityRecorder.class);
+        if (settings.loginPageFromProperties()) {
+            logger.info(
+                    "Keeping the login view of {} ({}). {}={} is not applied to navigation within the application.",
+                    owner,
+                    kept,
+                    FormLoginSettings.LOGIN_PAGE_PROPERTY,
+                    settings.loginPage());
+        } else {
+            logger.info(
+                    "Keeping the login view of {} ({}). The login page {} of the form mechanism set up with "
+                            + "HttpSecurity is not applied to navigation within the application.",
+                    owner,
+                    kept,
+                    settings.loginPage());
+        }
     }
 
     /**

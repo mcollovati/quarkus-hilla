@@ -9,8 +9,7 @@ import { ViewConfig } from "@vaadin/hilla-file-router/types.js";
 
 export const config: ViewConfig = {
     title: 'Home',
-    menu: { exclude: true },
-    route: 'home'
+    menu: { exclude: true }
 }
 
 export default function HelloWorldView() {
