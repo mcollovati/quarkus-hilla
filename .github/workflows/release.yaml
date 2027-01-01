@@ -27,6 +27,10 @@ on:
         required: true
         type: boolean
         default: false
+permissions:
+  contents: write # create the tag and the GitHub release
+  issues: write # JReleaser comments on, labels and sets milestones on released issues
+  pull-requests: write # same for referenced pull requests
 jobs:
   release:
     name: Release
