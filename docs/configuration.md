@@ -226,14 +226,17 @@ are constructed. The startup order is tracked in
 
 Logout is handled at `vaadin.security.logout-path` before authentication, so it depends neither on
 the priority of the form mechanism nor on restoring the identity from the cookie, which fails for
-example for a deleted account. The logout request itself is anonymous.
+example for a deleted account. The form login is not restored for the logout request.
+
+The redirect to `vaadin.security.post-logout-redirect-uri` follows after authentication. Another
+authentication mechanism that handles the same logout path, for example to end its own session, is
+therefore called first. Its response takes precedence over the redirect, also when it rejects the
+credentials of the request, such as an expired bearer token.
 
 Logout expires the authentication cookie with its name, path, domain, HttpOnly and SameSite
 settings, also when the request carries no cookie because the logout path is outside the cookie
-path. It expires the cookie of the `quarkus.http.auth.form.*` properties and, if it differs, the
-cookie of a form mechanism set up with `HttpSecurity`, see
-[Form login set up in code](#form-login-set-up-in-code). It sets Secure on HTTPS, for `__Host-`
-and `__Secure-` cookie names and for `SameSite=None`.
+path. It sets Secure on HTTPS, for `__Host-` and `__Secure-` cookie names and for `SameSite=None`.
+Cookies issued before a change of the cookie name, path or domain are not expired.
 
 For reliable logout, configure an explicit `quarkus.http.auth.form.cookie-path`;
 the default is `/`. An empty value lets browsers derive cookie paths from login
@@ -303,9 +306,11 @@ The extension uses the settings of that mechanism: the login page as the Flow lo
 login page, error page and post location as public paths, the landing page for the Hilla login,
 its priority, and its cookie name, path and domain for logout. Quarkus has no public API for the
 pages and the cookie settings, so the extension reads them from the mechanism. If that fails, it
-logs a warning and uses the `quarkus.http.auth.form.*` properties; logout then expires a cookie
-name or path set up in code only when the logout request carries the cookie, the identity is
-restored from it and no post-logout redirect is configured.
+logs a warning and uses the `quarkus.http.auth.form.*` properties; logout then does not expire a
+cookie with a name, path or domain set up in code.
+
+Set up only one form mechanism. The extension uses the one that Quarkus provides as a CDI bean;
+logout does not expire the cookie of a further form mechanism.
 
 With `quarkus.http.auth.proactive=false`, keep the default post location `/j_security_check`.
 Quarkus handles the login request only at the post location of the properties in that case, so a
