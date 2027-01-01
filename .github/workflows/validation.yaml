@@ -339,7 +339,7 @@ jobs:
         with:
           junit_files: "**/target/*-reports/TEST*.xml"
       - name: Set Failure Status
-        if: ${{ always() && needs.changes.outputs.validation-required == 'true' && (needs.build-and-test.result != 'success' || needs.e2e-dev-tests.result != 'success' || needs.e2e-prod-tests.result != 'success' || (needs.quarkus-4-binary-compat.result != 'success' && needs.quarkus-4-binary-compat.result != 'skipped')) }}
+        if: ${{ always() && needs.changes.outputs.validation-required == 'true' && (needs.build-and-test.result != 'success' || needs.e2e-dev-tests.result != 'success' || needs.e2e-prod-tests.result != 'success' || needs.e2e-embedded-plugin-tests.result != 'success' || (needs.quarkus-4-binary-compat.result != 'success' && needs.quarkus-4-binary-compat.result != 'skipped')) }}
         run: |
           echo "🚫 THERE ARE TEST MODULES WITH FAILURES or BEEN CANCELLED" | tee -a $GITHUB_STEP_SUMMARY
           exit 1
