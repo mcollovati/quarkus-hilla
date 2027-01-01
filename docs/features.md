@@ -11,7 +11,7 @@ This document keeps Quarkus-Hilla feature details out of the README. For histori
 Vaadin Copilot can inspect and edit Quarkus-Hilla applications in development mode. The integration maps Copilot's Spring-oriented backend hooks to Quarkus CDI and Vaadin Quarkus runtime APIs.
 
 > [!NOTE]
-> Quarkus-Hilla is currently the only Quarkus integration with Vaadin Copilot support — the official [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/) (Flow-only) doesn't have it yet.
+> Quarkus-Hilla is currently the only Quarkus integration with Vaadin Copilot support — the official [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus) (Flow-only) doesn't have it yet.
 
 Supported data sources:
 
@@ -125,4 +125,4 @@ Quarkus-Hilla creates a custom `connect-client.ts` in the frontend folder and co
 
 ## 🔌 Vaadin Quarkus Alignment
 
-Since 24.5, `quarkus-hilla` depends on the official [Vaadin Quarkus extension](https://github.com/vaadin/quarkus/). This reduces duplicated integration code and keeps Quarkus-Hilla closer to Vaadin's Quarkus runtime behavior.
+Since 24.5, `quarkus-hilla` depends on the official [Vaadin Quarkus extension](https://github.com/vaadin/flow/tree/main/vaadin-quarkus). This reduces duplicated integration code and keeps Quarkus-Hilla closer to Vaadin's Quarkus runtime behavior.
