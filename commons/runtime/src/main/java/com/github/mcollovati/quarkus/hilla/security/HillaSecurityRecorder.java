@@ -30,6 +30,7 @@ import io.quarkus.vertx.http.runtime.FormAuthConfig;
 import io.quarkus.vertx.http.runtime.VertxHttpConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
 import io.smallrye.config.SmallRyeConfig;
+import io.undertow.servlet.api.DeploymentManager;
 import io.vertx.core.Handler;
 import io.vertx.core.http.CookieSameSite;
 import io.vertx.ext.web.RoutingContext;
@@ -53,12 +54,20 @@ public class HillaSecurityRecorder {
      * Creates the filter that expires the authentication cookie on {@code vaadin.security.logout-path}.
      *
      * @param rootPath the normalized HTTP root path, including its trailing slash
+     * @param deploymentManager the servlet deployment whose sessions are invalidated on logout
      * @return the logout filter
      */
-    public Handler<RoutingContext> formLogoutHandler(String rootPath) {
+    public Handler<RoutingContext> formLogoutHandler(String rootPath, DeploymentManager deploymentManager) {
+        HillaFormAuthenticationMechanism.Config config =
+                logoutConfig(formConfig().landingPage().orElse("/"));
+        HttpSessionInvalidator httpSessionInvalidator = new HttpSessionInvalidator(deploymentManager.getDeployment());
+        if (config.invalidateSessions()) {
+            httpSessionInvalidator.checkLogoutPath(config.logoutPath());
+        }
         return new FormLogoutHandler(
-                logoutConfig(formConfig().landingPage().orElse("/")),
-                () -> FormLoginSettings.cookieScopes(formAuthenticationMechanism(), rootPath));
+                config,
+                () -> FormLoginSettings.cookieScopes(formAuthenticationMechanism(), rootPath),
+                httpSessionInvalidator::invalidate);
     }
 
     /**

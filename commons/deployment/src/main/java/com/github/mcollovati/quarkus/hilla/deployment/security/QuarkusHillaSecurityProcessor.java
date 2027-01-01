@@ -31,6 +31,7 @@ import io.quarkus.deployment.annotations.Produce;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.ServiceStartBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
+import io.quarkus.undertow.deployment.ServletDeploymentManagerBuildItem;
 import io.quarkus.vertx.http.deployment.FilterBuildItem;
 import io.quarkus.vertx.http.deployment.HttpRootPathBuildItem;
 import io.quarkus.vertx.http.deployment.PreRouterFinalizationBuildItem;
@@ -106,10 +107,12 @@ class QuarkusHillaSecurityProcessor {
             AuthFormBuildItem authFormBuildItem,
             HillaSecurityRecorder recorder,
             HttpRootPathBuildItem rootPath,
+            ServletDeploymentManagerBuildItem deploymentManager,
             BuildProducer<FilterBuildItem> filters) {
         if (authFormBuildItem.isEnabled()) {
             filters.produce(new FilterBuildItem(
-                    recorder.formLogoutHandler(rootPath.getRootPath()), SecurityHandlerPriorities.AUTHENTICATION + 1));
+                    recorder.formLogoutHandler(rootPath.getRootPath(), deploymentManager.getDeploymentManager()),
+                    SecurityHandlerPriorities.AUTHENTICATION + 1));
             filters.produce(new FilterBuildItem(
                     recorder.formLogoutRedirectHandler(), SecurityHandlerPriorities.AUTHENTICATION - 1));
         }

@@ -17,8 +17,10 @@ package com.github.mcollovati.quarkus.hilla.security;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
+import io.vertx.core.Future;
 import io.vertx.core.Handler;
 import io.vertx.core.http.Cookie;
 import io.vertx.core.http.CookieSameSite;
@@ -43,25 +45,39 @@ import io.vertx.ext.web.RoutingContext;
  * <p>
  * Only the form mechanism that Quarkus provides as CDI bean is supported. The cookie of a further form
  * mechanism added with {@code HttpSecurity} is not expired.
+ * <p>
+ * The filter runs outside the servlet container, where the servlet session is not available from the
+ * request. It is therefore invalidated with {@link HttpSessionInvalidator}.
  */
 final class FormLogoutHandler implements Handler<RoutingContext> {
 
     private final HillaFormAuthenticationMechanism.Config config;
     private final Supplier<Set<CookieScope>> effectiveScopes;
+    private final Function<RoutingContext, Future<Void>> httpSessionInvalidator;
     private volatile Set<CookieScope> cookieScopes;
 
     FormLogoutHandler(HillaFormAuthenticationMechanism.Config config) {
         this(config, Set::of);
     }
 
+    FormLogoutHandler(HillaFormAuthenticationMechanism.Config config, Supplier<Set<CookieScope>> effectiveScopes) {
+        this(config, effectiveScopes, ctx -> Future.succeededFuture());
+    }
+
     /**
      * @param config the logout settings and the cookie of the {@code quarkus.http.auth.form.*} properties
      * @param effectiveScopes the cookie scopes of the form mechanism Quarkus uses, read on the first logout,
      *     or empty to expire the cookie of the properties
+     * @param httpSessionInvalidator invalidates the servlet sessions of the request, called unless
+     *     {@code vaadin.security.logout-invalidate-session} is {@code false}
      */
-    FormLogoutHandler(HillaFormAuthenticationMechanism.Config config, Supplier<Set<CookieScope>> effectiveScopes) {
+    FormLogoutHandler(
+            HillaFormAuthenticationMechanism.Config config,
+            Supplier<Set<CookieScope>> effectiveScopes,
+            Function<RoutingContext, Future<Void>> httpSessionInvalidator) {
         this.config = config;
         this.effectiveScopes = effectiveScopes;
+        this.httpSessionInvalidator = httpSessionInvalidator;
     }
 
     @Override
@@ -85,10 +101,16 @@ final class FormLogoutHandler implements Handler<RoutingContext> {
         for (CookieScope scope : scopes) {
             expire(ctx, scope, secureRequest);
         }
-        if (config.invalidateSessions() && ctx.session() != null) {
+        if (!config.invalidateSessions()) {
+            ctx.next();
+            return;
+        }
+        if (ctx.session() != null) {
             ctx.session().destroy();
         }
-        ctx.next();
+        // The request continues after the invalidation, so that no response is sent before it and a
+        // following request cannot continue the session.
+        httpSessionInvalidator.apply(ctx).onComplete(ignored -> ctx.next());
     }
 
     /**

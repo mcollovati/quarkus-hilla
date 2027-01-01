@@ -56,7 +56,7 @@ class FormLogoutFailingIdentityTest {
             .overrideConfigKey("vaadin.security.post-logout-redirect-uri", "/goodbye")
             .overrideConfigKey("quarkus.http.auth.permission.secured.paths", "/secured")
             .overrideConfigKey("quarkus.http.auth.permission.secured.policy", "authenticated")
-            .setArchiveProducer(() -> NavigationAccessControlTestSupport.archive()
+            .setArchiveProducer(() -> NavigationAccessControlTestSupport.archive(HttpSessionLogoutTestSupport.classes())
                     // Without FormProgrammaticTestSupport, whose nested provider restores every identity.
                     .addClasses(
                             FailingTrustedIdentityProvider.class,
@@ -99,6 +99,19 @@ class FormLogoutFailingIdentityTest {
                 .anyMatch(header -> header.startsWith(COOKIE + "=;") && header.contains("Max-Age=0"));
         assertThat(response.statusCode()).as("Set-Cookie: %s", setCookies).isEqualTo(302);
         assertThat(response.header("Location")).endsWith("/goodbye");
+    }
+
+    @Test
+    void logout_identityNotRestored_invalidatesHttpSessionAndRedirects() {
+        String cookie = login();
+        String sessionId = HttpSessionLogoutTestSupport.createSession("deleted-user");
+        Response response = HttpSessionLogoutTestSupport.request()
+                .cookie(COOKIE, cookie)
+                .cookie(HttpSessionLogoutTestSupport.SESSION_COOKIE, sessionId)
+                .post("/logout");
+        assertThat(response.statusCode()).isEqualTo(302);
+        assertThat(response.header("Location")).endsWith("/goodbye");
+        assertThat(HttpSessionLogoutTestSupport.owner(sessionId)).isEqualTo("none");
     }
 
     private static String login() {
