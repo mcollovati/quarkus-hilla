@@ -1,6 +1,6 @@
 name: Formatting check
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
@@ -15,18 +15,15 @@ env:
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 jobs:
   checkstyle:
+    # This job runs pull request code: do not expose secrets here. On pull requests from forks
+    # the token is always read-only, so the report is only available in the job summary.
     permissions:
-      checks: write
+      contents: read
       pull-requests: write
     timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - run: echo "Concurrency Group = format-check-${HEAD_REF:-$REF_NAME}"
-      - uses: tibdex/github-app-token@v2
-        id: generate-token
-        with:
-          app_id: ${{ secrets.QUARKUS_HILLA_BOT_ID }}
-          private_key: ${{ secrets.QUARKUS_HILLA_BOT_PRIVATE_KEY }}
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -60,18 +57,24 @@ jobs:
           echo "# Format Checker Report" >> /tmp/message
           echo "" >> /tmp/message
           echo "All files are correctly formatted" >> /tmp/message
-      - name: Comment PR
+      - name: Write report to job summary
         if: ${{ always() }}
+        run: |
+          if [[ -f /tmp/message ]]; then
+            cat /tmp/message >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Comment PR
+        if: ${{ always() && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: thollander/actions-comment-pull-request@v3
         with:
-          github-token: ${{ steps.generate-token.outputs.token }}
+          github-token: ${{ github.token }}
           file-path: /tmp/message
           comment-tag: formatting-check
       - name: Add format required label to PR
-        if: ${{ failure() && steps.spotlessCheck.conclusion == 'failure' }}
+        if: ${{ failure() && steps.spotlessCheck.conclusion == 'failure' && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/github-script@v8
         with:
-          github-token: ${{ steps.generate-token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const { owner, repo } = context.repo;
             const prNumber = context.payload.pull_request.number;
@@ -101,10 +104,10 @@ jobs:
               });
             }
       - name: Add format checked label to PR
-        if: ${{ success() }}
+        if: ${{ success() && github.event.pull_request.head.repo.full_name == github.repository }}
         uses: actions/github-script@v8
         with:
-          github-token: ${{ steps.generate-token.outputs.token }}
+          github-token: ${{ github.token }}
           script: |
             const { owner, repo } = context.repo;
             const prNumber = context.payload.pull_request.number;
