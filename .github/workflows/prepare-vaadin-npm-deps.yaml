@@ -1,8 +1,9 @@
 name: Prepare Vaadin NPM dependency sync
 
 on:
-  pull_request_target:
-    branches: ["25.2", "25.1"]
+  # Runs the target branch's version of this file, so every maintenance branch needs a copy
+  pull_request:
+    branches: ["25.3", "25.2"]
     types: [opened, reopened, synchronize]
 
 permissions:
@@ -79,10 +80,8 @@ jobs:
         uses: jbangdev/setup-jbang@2b1b465a7b75f4222b81426f23a01e013aa7b95c # v0.1.1
       - name: Generate codestart NPM files with Vaadin
         if: needs.classify.outputs.relevant == 'true'
-        env:
-          SYNC_SCRIPT_REVISION: ${{ github.workflow_sha }}
         run: |
-          git show "$SYNC_SCRIPT_REVISION:etc/SyncCodestartNpm.java" > "$RUNNER_TEMP/SyncCodestartNpm.java"
+          git show "origin/main:etc/SyncCodestartNpm.java" > "$RUNNER_TEMP/SyncCodestartNpm.java"
           jbang "$RUNNER_TEMP/SyncCodestartNpm.java" .
       - name: Create restricted patch
         if: needs.classify.outputs.relevant == 'true'
