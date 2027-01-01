@@ -46,10 +46,9 @@ record FormLoginSettings(
      * Reads the settings of the effective form mechanism, set up with the
      * {@code quarkus.http.auth.form.*} properties or with {@code HttpSecurity}.
      * <p>
-     * The post location is available through the credential transport of the mechanism. Quarkus
-     * has no public API for the pages, so they are read from the fields of
-     * {@link FormAuthenticationMechanism}. If that fails, the properties are used and a warning is
-     * logged.
+     * Quarkus has no public API for the pages and reports the post location in lower case only, so they
+     * are read from the fields of {@link FormAuthenticationMechanism}. If that fails, a warning is
+     * logged and the page properties or the reported post location are used.
      * <p>
      * TODO: use the public API once https://github.com/quarkusio/quarkus/issues/58043 is resolved.
      *
@@ -58,7 +57,7 @@ record FormLoginSettings(
      * @return the settings
      */
     static FormLoginSettings of(FormAuthenticationMechanism mechanism, FormAuthConfig properties) {
-        String postLocation = postLocation(mechanism).orElse(properties.postLocation());
+        String postLocation = postLocation(mechanism).orElse(withSlash(properties.postLocation()));
         String propertyLoginPage = withSlash(properties.loginPage().orElse(null));
         try {
             String loginPage = page(mechanism, "loginPage");
@@ -110,7 +109,7 @@ record FormLoginSettings(
                     (CookieSameSite) field(PersistentLoginManager.class, loginManager, "cookieSameSite"));
             return hasExplicitPath(path)
                     ? Set.of(scope)
-                    : cookieScopes(scope, postLocation(mechanism).orElseThrow(), rootPath);
+                    : cookieScopes(scope, postLocation(mechanism).orElse("/"), rootPath);
         } catch (ReflectiveOperationException | RuntimeException unreadable) {
             LoggerFactory.getLogger(FormLoginSettings.class)
                     .warn(
@@ -143,6 +142,10 @@ record FormLoginSettings(
         String postPath = rootPath + (postLocation.startsWith("/") ? postLocation.substring(1) : postLocation);
         Set<FormLogoutHandler.CookieScope> scopes = new LinkedHashSet<>();
         scopes.add(scope.withPath(defaultCookiePath(postPath)));
+        // Quarkus matches the end of the request path, so the post location may already contain the root.
+        if (postLocation.startsWith(rootPath)) {
+            scopes.add(scope.withPath(defaultCookiePath(postLocation)));
+        }
         scopes.add(scope.withPath("/"));
         return scopes;
     }
@@ -183,14 +186,26 @@ record FormLoginSettings(
         return paths;
     }
 
-    // The form mechanism ignores the routing context and reports its credential transport as an
-    // immediate item, read without blocking as the settings may be needed on an event loop thread.
+    // Read from the field, as the credential transport reports the post location in lower case.
     private static Optional<String> postLocation(FormAuthenticationMechanism mechanism) {
-        return Optional.ofNullable(mechanism
-                        .getCredentialTransport(null)
-                        .subscribeAsCompletionStage()
-                        .getNow(null))
-                .map(HttpCredentialTransport::getTypeTarget);
+        String postLocation = null;
+        try {
+            postLocation = page(mechanism, "postLocation");
+        } catch (ReflectiveOperationException | RuntimeException unreadable) {
+            LoggerFactory.getLogger(FormLoginSettings.class)
+                    .warn(
+                            "Cannot read the post location of the form authentication mechanism, using it in lower "
+                                    + "case instead.",
+                            unreadable);
+        }
+        // The form mechanism ignores the routing context and reports its credential transport as an
+        // immediate item, read without blocking as the settings may be needed on an event loop thread.
+        return Optional.ofNullable(postLocation)
+                .or(() -> Optional.ofNullable(mechanism
+                                .getCredentialTransport(null)
+                                .subscribeAsCompletionStage()
+                                .getNow(null))
+                        .map(HttpCredentialTransport::getTypeTarget));
     }
 
     // Quarkus has no getters for the pages; the field names have been stable since Quarkus 1.x.

@@ -64,6 +64,28 @@ class FormLoginSettingsTest {
     }
 
     @Test
+    void cookieScopes_postLocationContainsRootPath_includesItsDirectory() {
+        assertEquals(
+                Set.of("/mount", "/mount/mount", "/"),
+                paths(FormLoginSettings.cookieScopes(mechanism(null, "/mount/j_security_check"), "/mount/")));
+        // Cookie paths are case-sensitive.
+        assertEquals(
+                Set.of("/Mount", "/Mount/Mount", "/"),
+                paths(FormLoginSettings.cookieScopes(mechanism(null, "/Mount/check"), "/Mount/")));
+    }
+
+    @Test
+    void cookieScopes_postLocationFieldUnavailable_usesCredentialTransport() {
+        FormAuthenticationMechanism mechanism = mechanism(null, null);
+        when(mechanism.getCredentialTransport(null))
+                .thenReturn(Uni.createFrom()
+                        .item(new HttpCredentialTransport(
+                                HttpCredentialTransport.Type.POST, "/app/j_security_check", "form")));
+
+        assertEquals(Set.of("/app", "/"), paths(FormLoginSettings.cookieScopes(mechanism, "/")));
+    }
+
+    @Test
     void cookieScopes_explicitPath_preservesExactScope() {
         assertEquals(
                 Set.of("/custom"),
@@ -106,16 +128,19 @@ class FormLoginSettingsTest {
         var manager = new PersistentLoginManager(
                 "default-path-test-encryption-key", "auth", 60_000, 30_000, false, "LAX", path, -1L, "example.com");
         FormAuthenticationMechanism mechanism = mock(FormAuthenticationMechanism.class);
-        when(mechanism.getCredentialTransport(null))
-                .thenReturn(Uni.createFrom()
-                        .item(new HttpCredentialTransport(HttpCredentialTransport.Type.POST, postLocation, "form")));
         try {
-            Field loginManager = FormAuthenticationMechanism.class.getDeclaredField("loginManager");
-            loginManager.setAccessible(true);
-            loginManager.set(mechanism, manager);
+            setField(mechanism, "loginManager", manager);
+            setField(mechanism, "postLocation", postLocation);
         } catch (ReflectiveOperationException exception) {
             throw new AssertionError(exception);
         }
         return mechanism;
+    }
+
+    private static void setField(FormAuthenticationMechanism mechanism, String name, Object value)
+            throws ReflectiveOperationException {
+        Field field = FormAuthenticationMechanism.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(mechanism, value);
     }
 }

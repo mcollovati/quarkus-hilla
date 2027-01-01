@@ -146,11 +146,14 @@ public class HillaSecurityPolicy implements HttpSecurityPolicy {
 
     /**
      * Permits the paths that anonymous users need to log in with the form mechanism.
+     * <p>
+     * The paths are permitted with and without a trailing slash, but not the paths below them: a login
+     * page at {@code /} must not permit the whole application.
      *
      * @param paths the login page, error page and post location
      */
     void withFormLogin(Set<String> paths) {
-        buildPathMatcher(builder -> paths.forEach(p -> builder.addPath(PathUtil.normalizeWildcard(p), true)));
+        buildPathMatcher(builder -> paths.forEach(p -> builder.addPath(p, true)));
     }
 
     /**
