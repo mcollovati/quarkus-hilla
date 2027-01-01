@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, "25.3", "25.2"]
   workflow_dispatch:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
@@ -22,16 +22,15 @@ env:
   QUARKUS_4_VERSION: 4.0.0
 jobs:
   changes:
-    environment: ${{ github.event.pull_request.head.repo.fork && 'pr-validation' || '' }}
     name: Compute changes
     runs-on: ubuntu-latest
     outputs:
       validation-required: ${{ steps.filter.outputs.validate }}
       quarkus-versions: ${{ steps.quarkus.outputs.versions }}
     steps:
-      # pull_request_target always runs this file from the default branch, also for pull requests
-      # against release branches. Quarkus 4 is supported from 25.4 on, so release branches up to
-      # 25.3 only build against Quarkus 3. Pushes and manual runs use the ref's own workflow file.
+      # Quarkus 4 is supported from 25.4 on, so release branches up to 25.3 only build against
+      # Quarkus 3. They have their own copy of this workflow; this check covers pull requests that
+      # target one of those branches but contain this version of the file.
       - name: Select Quarkus versions
         id: quarkus
         env:
@@ -332,8 +331,10 @@ jobs:
       - name: Extract downloaded files
         if: ${{ always() && needs.changes.outputs.validation-required == 'true' }}
         run: for i in *.tgz; do tar xvf $i; done
+      # Pull requests from forks get a read-only token, so the results cannot be published there.
+      # The job still fails on test failures, and the reports are available as artifacts.
       - name: Publish Unit Test Results
-        if: ${{ always() && needs.changes.outputs.validation-required == 'true' }}
+        if: ${{ always() && needs.changes.outputs.validation-required == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
           junit_files: "**/target/*-reports/TEST*.xml"
