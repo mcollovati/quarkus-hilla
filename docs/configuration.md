@@ -307,6 +307,10 @@ logs a warning and uses the `quarkus.http.auth.form.*` properties; logout then e
 name or path set up in code only when the logout request carries the cookie, the identity is
 restored from it and no post-logout redirect is configured.
 
+With `quarkus.http.auth.proactive=false`, keep the default post location `/j_security_check`.
+Quarkus handles the login request only at the post location of the properties in that case, so a
+login at a different location set in code has no effect.
+
 <a id="copilot"></a>
 
 ## ✨ Copilot
