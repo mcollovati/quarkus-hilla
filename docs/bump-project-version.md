@@ -55,7 +55,7 @@ The previous version `C` is added as a target/branch entry alongside `main`, so 
 
 - `release.yaml` — `on.workflow_dispatch.inputs.target-branch.options`
 - `update-npm-deps.yaml` — same options list for manual recovery runs; its weekly schedule remains limited to `main`
-- `prepare-vaadin-npm-deps.yaml` — `on.pull_request_target.branches`
+- `prepare-vaadin-npm-deps.yaml` — `on.pull_request.branches`
 - `validation.yaml` — `on.push.branches`
 - `validation-nightly.yaml` — `jobs.snapshot-main.strategy.matrix.branch`
 
@@ -99,6 +99,7 @@ After running the script:
 
 1. Review the diff (`git diff`) to confirm the changes look right.
 2. Create the actual `<C>` maintenance branch on the remote (`git checkout -b <C>` from the commit before the bump, then push).
-3. Keep automation focused on `main` plus the last three active 25.x lines. Remove older lines such as 24.x from workflow matrices and Dependabot when they are no longer maintained.
-4. Historical compatibility rows may remain in the README, but move bulky old setup/workaround notes to a legacy document.
-5. Update the wiki and any external references that pin a specific version.
+3. Apply the same `prepare-vaadin-npm-deps.yaml` and `validation.yaml` branch lists on `<C>`. `pull_request` and `push` workflows run the file from the target branch, so `<C>` must be listed in its own copy.
+4. Keep automation focused on `main` plus the last three active 25.x lines. Remove older lines such as 24.x from workflow matrices and Dependabot when they are no longer maintained.
+5. Historical compatibility rows may remain in the README, but move bulky old setup/workaround notes to a legacy document.
+6. Update the wiki and any external references that pin a specific version.
