@@ -17,7 +17,6 @@ package com.github.mcollovati.quarkus.hilla.security;
 
 import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Singleton;
-import java.util.LinkedHashSet;
 import java.util.function.Supplier;
 
 import com.vaadin.flow.internal.UsageStatistics;
@@ -51,17 +50,26 @@ public class HillaSecurityRecorder {
     }
 
     /**
-     * Creates the filter that handles requests to {@code vaadin.security.logout-path}.
+     * Creates the filter that expires the authentication cookie on {@code vaadin.security.logout-path}.
      *
      * @param rootPath the normalized HTTP root path, including its trailing slash
      * @return the logout filter
      */
     public Handler<RoutingContext> formLogoutHandler(String rootPath) {
-        return new FormLogoutHandler(logoutConfig(formConfig().landingPage().orElse("/")), () -> {
-            var scopes = new LinkedHashSet<>(FormLoginSettings.cookieScopes(formConfig(), rootPath));
-            scopes.addAll(FormLoginSettings.cookieScopes(formAuthenticationMechanism(), rootPath));
-            return scopes;
-        });
+        return new FormLogoutHandler(
+                logoutConfig(formConfig().landingPage().orElse("/")),
+                () -> FormLoginSettings.cookieScopes(formAuthenticationMechanism(), rootPath));
+    }
+
+    /**
+     * Creates the filter that redirects to {@code vaadin.security.post-logout-redirect-uri} after logout.
+     *
+     * @return the redirect filter
+     */
+    public Handler<RoutingContext> formLogoutRedirectHandler() {
+        VaadinSecurityConfig config = securityConfig();
+        return new FormLogoutRedirectHandler(
+                config.logoutPath(), config.postLogoutRedirectUri().orElse(null));
     }
 
     public void configureHttpSecurityPolicy(BeanContainer container) {
@@ -88,9 +96,12 @@ public class HillaSecurityRecorder {
                 .form();
     }
 
+    private static VaadinSecurityConfig securityConfig() {
+        return ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(VaadinSecurityConfig.class);
+    }
+
     private static HillaFormAuthenticationMechanism.Config logoutConfig(String landingPage) {
-        VaadinSecurityConfig securityConfig =
-                ConfigProvider.getConfig().unwrap(SmallRyeConfig.class).getConfigMapping(VaadinSecurityConfig.class);
+        VaadinSecurityConfig securityConfig = securityConfig();
         FormAuthConfig formConfig = formConfig();
         return new HillaFormAuthenticationMechanism.Config(
                 formConfig.cookieName(),

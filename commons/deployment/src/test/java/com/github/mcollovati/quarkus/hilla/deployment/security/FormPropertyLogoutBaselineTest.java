@@ -42,9 +42,7 @@ class FormPropertyLogoutBaselineTest {
     }
 
     @Test
-    void logout_properties_expiresAuthenticationCookie() throws ReflectiveOperationException {
-        System.out.println("HttpAuthenticator mechanisms: "
-                + FormProgrammaticTestSupport.describe(FormProgrammaticTestSupport.authenticatorMechanisms()));
+    void logout_properties_expiresAuthenticationCookie() {
         String cookie = FormProgrammaticTestSupport.login(COOKIE);
         Response response = FormProgrammaticTestSupport.logout(COOKIE, cookie);
         assertThat(FormProgrammaticTestSupport.expiresCookie(response, COOKIE))

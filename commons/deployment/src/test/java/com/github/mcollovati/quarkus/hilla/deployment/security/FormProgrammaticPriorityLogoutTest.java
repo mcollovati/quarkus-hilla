@@ -44,9 +44,7 @@ class FormProgrammaticPriorityLogoutTest {
     }
 
     @Test
-    void logout_highPriorityProgrammaticForm_expiresAuthenticationCookie() throws ReflectiveOperationException {
-        System.out.println("HttpAuthenticator mechanisms (priority test): "
-                + FormProgrammaticTestSupport.describe(FormProgrammaticTestSupport.authenticatorMechanisms()));
+    void logout_highPriorityProgrammaticForm_expiresAuthenticationCookie() {
         String cookie = FormProgrammaticTestSupport.login(COOKIE);
         Response response = FormProgrammaticTestSupport.logout(COOKIE, cookie);
         assertThat(FormProgrammaticTestSupport.expiresCookie(response, COOKIE))

@@ -21,7 +21,6 @@ import jakarta.enterprise.event.Observes;
 import com.vaadin.flow.server.auth.NavigationAccessControl;
 import io.quarkus.arc.Arc;
 import io.quarkus.test.QuarkusExtensionTest;
-import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
 import io.quarkus.vertx.http.security.Form;
 import io.quarkus.vertx.http.security.HttpSecurity;
 import io.restassured.response.Response;
@@ -56,11 +55,7 @@ class FormProgrammaticOnlyTest {
     }
 
     @Test
-    void quarkus_formLoginWorks() throws ReflectiveOperationException {
-        System.out.println("HttpAuthenticator mechanisms: "
-                + FormProgrammaticTestSupport.describe(FormProgrammaticTestSupport.authenticatorMechanisms()));
-        System.out.println("FormAuthenticationMechanism CDI bean available: "
-                + Arc.container().instance(FormAuthenticationMechanism.class).isAvailable());
+    void quarkus_formLoginWorks() {
         assertThat(FormProgrammaticTestSupport.login(COOKIE)).isNotBlank();
     }
 

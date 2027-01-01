@@ -120,18 +120,6 @@ record FormLoginSettings(
         }
     }
 
-    static Set<FormLogoutHandler.CookieScope> cookieScopes(FormAuthConfig properties, String rootPath) {
-        return cookieScopes(
-                new FormLogoutHandler.CookieScope(
-                        properties.cookieName(),
-                        properties.cookiePath().orElse(null),
-                        properties.cookieDomain().orElse(null),
-                        properties.httpOnlyCookie(),
-                        CookieSameSite.valueOf(properties.cookieSameSite().name())),
-                properties.postLocation(),
-                rootPath);
-    }
-
     static Set<FormLogoutHandler.CookieScope> cookieScopes(
             FormLogoutHandler.CookieScope scope, String postLocation, String rootPath) {
         if (hasExplicitPath(scope.path())) {

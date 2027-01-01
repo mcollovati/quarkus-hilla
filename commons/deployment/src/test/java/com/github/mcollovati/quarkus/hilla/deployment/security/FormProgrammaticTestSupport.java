@@ -136,13 +136,6 @@ final class FormProgrammaticTestSupport {
         return Arrays.stream(mechanisms).map(ClientProxy::unwrap).toList();
     }
 
-    static List<String> describe(List<HttpAuthenticationMechanism> mechanisms) {
-        return mechanisms.stream()
-                .map(m -> m.getClass().getSimpleName() + "@" + System.identityHashCode(m) + "(prio " + m.getPriority()
-                        + ")")
-                .toList();
-    }
-
     static HillaFormAuthenticationMechanism hillaMechanism() {
         return Arc.container()
                 .select(HttpAuthenticationMechanism.class)

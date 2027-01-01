@@ -30,7 +30,10 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Property and programmatic form mechanisms share a cookie name but use different paths. */
+/**
+ * The programmatic form mechanism uses the cookie name of the properties with a different path. Quarkus accepts the
+ * properties next to it only with their default values and does not use them, so their scope is not expired.
+ */
 class FormProgrammaticSharedCookieNameLogoutTest {
 
     private static final String COOKIE = "quarkus-credential";
@@ -46,7 +49,7 @@ class FormProgrammaticSharedCookieNameLogoutTest {
     }
 
     @Test
-    void logout_sharedCookieName_expiresPropertyAndProgrammaticPaths() {
+    void logout_sharedCookieName_expiresProgrammaticPathOnly() {
         String credential = FormProgrammaticTestSupport.login(COOKIE);
 
         Response response = FormProgrammaticTestSupport.logout(COOKIE, credential);
@@ -57,13 +60,13 @@ class FormProgrammaticSharedCookieNameLogoutTest {
                 .toList();
         assertThat(expired)
                 .as("logout Set-Cookie headers: %s", FormProgrammaticTestSupport.setCookies(response))
-                .hasSize(2)
+                .hasSize(1)
                 .allSatisfy(cookie -> {
                     assertThat(cookie.getValue()).isEmpty();
                     assertThat(cookie.getMaxAge()).isZero();
                     assertThat(cookie.getDomain()).isNull();
                 });
-        assertThat(expired).extracting(HttpCookie::getPath).containsExactlyInAnyOrder("/", "/app");
+        assertThat(expired).extracting(HttpCookie::getPath).containsExactly("/app");
     }
 
     @ApplicationScoped

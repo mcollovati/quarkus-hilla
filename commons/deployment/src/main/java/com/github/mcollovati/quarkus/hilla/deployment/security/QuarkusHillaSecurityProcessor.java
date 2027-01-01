@@ -27,7 +27,9 @@ import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.annotations.Consume;
 import io.quarkus.deployment.annotations.ExecutionTime;
+import io.quarkus.deployment.annotations.Produce;
 import io.quarkus.deployment.annotations.Record;
+import io.quarkus.deployment.builditem.ServiceStartBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.vertx.http.deployment.FilterBuildItem;
 import io.quarkus.vertx.http.deployment.HttpRootPathBuildItem;
@@ -97,7 +99,7 @@ class QuarkusHillaSecurityProcessor {
         }
     }
 
-    // Runs before authentication, see FormLogoutHandler.
+    // The cookie expires before authentication and the redirect follows after it, see FormLogoutHandler.
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
     void registerFormLogoutHandler(
@@ -108,15 +110,19 @@ class QuarkusHillaSecurityProcessor {
         if (authFormBuildItem.isEnabled()) {
             filters.produce(new FilterBuildItem(
                     recorder.formLogoutHandler(rootPath.getRootPath()), SecurityHandlerPriorities.AUTHENTICATION + 1));
+            filters.produce(new FilterBuildItem(
+                    recorder.formLogoutRedirectHandler(), SecurityHandlerPriorities.AUTHENTICATION - 1));
         }
     }
 
     // The form mechanism bean is read after Quarkus has set up HTTP security, which fires the
-    // HttpSecurity event that may configure it.
+    // HttpSecurity event that may configure it. ServiceStartBuildItem makes both steps complete before
+    // the HTTP port opens.
     @BuildStep
     @Record(ExecutionTime.RUNTIME_INIT)
     @Consume(SyntheticBeansRuntimeInitBuildItem.class)
     @Consume(PreRouterFinalizationBuildItem.class)
+    @Produce(ServiceStartBuildItem.class)
     void configureHillaSecurityComponents(
             AuthFormBuildItem authFormBuildItem, HillaSecurityRecorder recorder, BeanContainerBuildItem beanContainer) {
         if (authFormBuildItem.isEnabled()) {
@@ -128,6 +134,7 @@ class QuarkusHillaSecurityProcessor {
     @Record(ExecutionTime.RUNTIME_INIT)
     @Consume(SyntheticBeansRuntimeInitBuildItem.class)
     @Consume(PreRouterFinalizationBuildItem.class)
+    @Produce(ServiceStartBuildItem.class)
     void configureNavigationAccessControl(
             AuthFormBuildItem authFormBuildItem,
             VaadinSecurityConfig securityConfig,

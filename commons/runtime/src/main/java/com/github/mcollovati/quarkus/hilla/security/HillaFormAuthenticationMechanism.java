@@ -50,7 +50,9 @@ public class HillaFormAuthenticationMechanism implements HttpAuthenticationMecha
     @Override
     public Uni<SecurityIdentity> authenticate(RoutingContext context, IdentityProviderManager identityProviderManager) {
         HttpServerRequest request = context.request();
-        if ("typescript".equals(request.getHeader("source"))) {
+        // A logout is answered by the handlers after authentication, its redirect is not a login result.
+        if ("typescript".equals(request.getHeader("source"))
+                && !context.normalizedPath().equals(config.logoutPath())) {
             HttpServerResponse response = context.response();
             response.headersEndHandler(event -> {
                 boolean loginFailure = context.get("typescript-login-failure", false);

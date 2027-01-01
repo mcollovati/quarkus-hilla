@@ -19,16 +19,13 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import io.quarkus.arc.ClientProxy;
-import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
-import io.quarkus.vertx.http.runtime.security.HttpAuthenticationMechanism;
 import io.vertx.core.Handler;
 import io.vertx.core.http.Cookie;
 import io.vertx.core.http.CookieSameSite;
 import io.vertx.ext.web.RoutingContext;
 
 /**
- * Handles requests to {@code vaadin.security.logout-path}.
+ * Expires the authentication cookie on requests to {@code vaadin.security.logout-path}.
  * <p>
  * Installed as an HTTP filter that runs before authentication, so the logout neither depends on the
  * order of the authentication mechanisms nor on a successful authentication. A form mechanism set up
@@ -40,13 +37,17 @@ import io.vertx.ext.web.RoutingContext;
  * <p>
  * The cookie is expired here with its domain, because {@code FormAuthenticationMechanism.logout} does
  * not set it (https://github.com/quarkusio/quarkus/issues/58042).
+ * <p>
+ * The request continues to authentication, so that another mechanism can handle the same logout path.
+ * {@link FormLogoutRedirectHandler} redirects afterwards.
+ * <p>
+ * Only the form mechanism that Quarkus provides as CDI bean is supported. The cookie of a further form
+ * mechanism added with {@code HttpSecurity} is not expired.
  */
 final class FormLogoutHandler implements Handler<RoutingContext> {
 
-    private static final String AUTHENTICATION_MECHANISM_KEY = HttpAuthenticationMechanism.class.getName();
-
     private final HillaFormAuthenticationMechanism.Config config;
-    private final Supplier<Set<CookieScope>> additionalCookies;
+    private final Supplier<Set<CookieScope>> effectiveScopes;
     private volatile Set<CookieScope> cookieScopes;
 
     FormLogoutHandler(HillaFormAuthenticationMechanism.Config config) {
@@ -55,11 +56,12 @@ final class FormLogoutHandler implements Handler<RoutingContext> {
 
     /**
      * @param config the logout settings and the cookie of the {@code quarkus.http.auth.form.*} properties
-     * @param additionalCookies the effective and property default-path scopes, read on the first logout
+     * @param effectiveScopes the cookie scopes of the form mechanism Quarkus uses, read on the first logout,
+     *     or empty to expire the cookie of the properties
      */
-    FormLogoutHandler(HillaFormAuthenticationMechanism.Config config, Supplier<Set<CookieScope>> additionalCookies) {
+    FormLogoutHandler(HillaFormAuthenticationMechanism.Config config, Supplier<Set<CookieScope>> effectiveScopes) {
         this.config = config;
-        this.additionalCookies = additionalCookies;
+        this.effectiveScopes = effectiveScopes;
     }
 
     @Override
@@ -83,29 +85,25 @@ final class FormLogoutHandler implements Handler<RoutingContext> {
         for (CookieScope scope : scopes) {
             expire(ctx, scope, secureRequest);
         }
-        ctx.addHeadersEndHandler(ignored -> expireAuthenticatingMechanismCookie(ctx, scopes, secureRequest));
         if (config.invalidateSessions() && ctx.session() != null) {
             ctx.session().destroy();
         }
-        if (config.postLogoutRedirect() != null) {
-            ctx.redirect(config.postLogoutRedirect());
-        } else {
-            ctx.next();
-        }
+        ctx.next();
     }
 
     /**
      * The cookie scopes to expire.
      *
-     * @return the scope configured by the {@code quarkus.http.auth.form.*} properties and the scope of
-     *     the effective form mechanism, which differs when it is set up with {@code HttpSecurity}
+     * @return the scopes of the form mechanism Quarkus uses, or the scope of the
+     *     {@code quarkus.http.auth.form.*} properties if they cannot be read
      */
     Set<CookieScope> cookieScopes() {
         Set<CookieScope> scopes = cookieScopes;
         if (scopes == null) {
-            scopes = new LinkedHashSet<>();
-            scopes.add(CookieScope.of(config));
-            scopes.addAll(additionalCookies.get());
+            scopes = effectiveScopes.get();
+            if (scopes.isEmpty()) {
+                scopes = Set.of(CookieScope.of(config));
+            }
             cookieScopes = scopes;
         }
         return scopes;
@@ -116,27 +114,6 @@ final class FormLogoutHandler implements Handler<RoutingContext> {
         // the cookie path. The expired cookie is therefore always sent with the configured scope. Request
         // cookies have already been neutralized. Fresh response cookies are keyed by name, path and domain.
         ctx.response().addCookie(scope.applyExpired(Cookie.cookie(scope.name(), ""), secureRequest));
-    }
-
-    // A cookie that is not among the expired scopes, for example one with a name set up with HttpSecurity,
-    // still lets a form mechanism restore the identity. FormAuthenticationMechanism.logout then expires
-    // its name and path, which the mechanism put into the routing context.
-    private static void expireAuthenticatingMechanismCookie(
-            RoutingContext ctx, Set<CookieScope> scopes, boolean secureRequest) {
-        Object mechanism = ClientProxy.unwrap(ctx.get(AUTHENTICATION_MECHANISM_KEY));
-        if (mechanism instanceof FormAuthenticationMechanism || mechanism instanceof HillaFormAuthenticationMechanism) {
-            try {
-                FormAuthenticationMechanism.logout(ctx);
-                // Quarkus adds a bare name/path expiry, which can replace one of ours. Restore the
-                // configured attributes without looking up or mutating cookies in the shared jar.
-                for (CookieScope scope : scopes) {
-                    expire(ctx, scope, secureRequest);
-                }
-            } catch (NullPointerException missingCookieScope) {
-                // The mechanism restored no identity, or has no cookie path to store with an empty
-                // quarkus.http.auth.form.cookie-path. The expired scopes still apply.
-            }
-        }
     }
 
     /**

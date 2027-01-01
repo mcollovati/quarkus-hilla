@@ -66,8 +66,6 @@ class FormProgrammaticLoginPageTest {
 
     @Test
     void securityPolicy_permitsProgrammaticLoginPage() throws ReflectiveOperationException {
-        System.out.println("HillaSecurityPolicy permits /login.html (property default): "
-                + FormProgrammaticTestSupport.policyPermits("/login.html"));
         assertThat(FormProgrammaticTestSupport.policyPermits("/custom-login"))
                 .as("HillaSecurityPolicy permits the programmatic /custom-login")
                 .isTrue();
@@ -81,8 +79,6 @@ class FormProgrammaticLoginPageTest {
                 .as("Hilla wrapper delegate is the programmatic Form instance")
                 .isSameAs(Configuration.mechanism);
         var mechanisms = FormProgrammaticTestSupport.authenticatorMechanisms();
-        System.out.println("HttpAuthenticator mechanisms: " + FormProgrammaticTestSupport.describe(mechanisms)
-                + ", programmatic Form: " + System.identityHashCode(Configuration.mechanism));
         assertThat(mechanisms).contains(hilla);
     }
 

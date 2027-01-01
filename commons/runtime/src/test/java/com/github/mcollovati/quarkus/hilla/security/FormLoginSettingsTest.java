@@ -17,11 +17,9 @@ package com.github.mcollovati.quarkus.hilla.security;
 
 import java.lang.reflect.Field;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import io.quarkus.vertx.http.runtime.FormAuthConfig;
 import io.quarkus.vertx.http.runtime.security.FormAuthenticationMechanism;
 import io.quarkus.vertx.http.runtime.security.HttpCredentialTransport;
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
@@ -95,28 +93,6 @@ class FormLoginSettingsTest {
     @Test
     void cookieScopes_rootPost_deduplicatesRootExpiry() {
         assertEquals(Set.of("/"), paths(FormLoginSettings.cookieScopes(mechanism(null, "/j_security_check"), "/")));
-    }
-
-    @Test
-    void cookieScopes_propertyImplicitOrInvalidPath_includesMountedPostDirectoryAndRoot() {
-        for (Optional<String> path : List.of(Optional.<String>empty(), Optional.of(""), Optional.of("app"))) {
-            FormAuthConfig properties = mock(FormAuthConfig.class);
-            when(properties.cookieName()).thenReturn("property-auth");
-            when(properties.cookiePath()).thenReturn(path);
-            when(properties.cookieDomain()).thenReturn(Optional.empty());
-            when(properties.cookieSameSite()).thenReturn(FormAuthConfig.CookieSameSite.STRICT);
-            when(properties.httpOnlyCookie()).thenReturn(true);
-            when(properties.postLocation()).thenReturn("app/j_security_check");
-
-            var scopes = FormLoginSettings.cookieScopes(properties, "/mount/");
-
-            assertEquals(Set.of("/mount/app", "/"), paths(scopes));
-            assertTrue(scopes.stream()
-                    .allMatch(scope -> scope.name().equals("property-auth")
-                            && scope.domain() == null
-                            && scope.httpOnly()
-                            && scope.sameSite() == CookieSameSite.STRICT));
-        }
     }
 
     private static Set<String> paths(Set<FormLogoutHandler.CookieScope> scopes) {
