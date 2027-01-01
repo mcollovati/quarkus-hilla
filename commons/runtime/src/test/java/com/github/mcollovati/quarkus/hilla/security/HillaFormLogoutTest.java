@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import io.quarkus.vertx.http.runtime.security.PersistentLoginManager;
+import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.Cookie;
 import io.vertx.core.http.CookieSameSite;
@@ -43,6 +44,7 @@ import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -305,6 +307,49 @@ class HillaFormLogoutTest {
             verify(context).next();
             verify(context, never()).response();
         }
+    }
+
+    @Test
+    void logout_invalidateSessions_continuesAfterInvalidation() {
+        for (boolean failed : new boolean[] {false, true}) {
+            RoutingContext context = logoutContext();
+            Promise<Void> invalidation = Promise.promise();
+            var handler = new FormLogoutHandler(
+                    new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", "/goodbye", true),
+                    Set::of,
+                    ignored -> invalidation.future());
+
+            handler.handle(context);
+            verify(context, never()).next();
+
+            if (failed) {
+                invalidation.fail("Expected by the test");
+            } else {
+                invalidation.complete();
+            }
+            verify(context).next();
+        }
+    }
+
+    @Test
+    void logout_invalidateSessionsDisabled_keepsHttpSession() {
+        RoutingContext context = logoutContext();
+        var handler = new FormLogoutHandler(
+                new HillaFormAuthenticationMechanism.Config("auth", "/", "/logout", "/goodbye", false),
+                Set::of,
+                ignored -> fail("The HTTP session must not be invalidated"));
+
+        handler.handle(context);
+
+        verify(context).next();
+    }
+
+    private static RoutingContext logoutContext() {
+        RoutingContext context = mock(RoutingContext.class);
+        when(context.normalizedPath()).thenReturn("/logout");
+        when(context.request()).thenReturn(mock(HttpServerRequest.class));
+        when(context.response()).thenReturn(mock(HttpServerResponse.class));
+        return context;
     }
 
     // Uses a server to cover the shared Vert.x cookie jar and the Set-Cookie headers actually sent.
